@@ -1,0 +1,274 @@
+// Runs the built app against a throwaway folder and checks the main features end to end.
+// Usage: npm run build && npm run test:app   (on Linux without a screen: xvfb-run -a npm run test:app)
+import { _electron as electron } from 'playwright';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
+
+const shots = process.env.SHOTS;
+const root = mkdtempSync(join(tmpdir(), 'nexacommander-'));
+const L = join(root, 'left');
+const R = join(root, 'right');
+const put = (file, text, ageMin = 60) => {
+  mkdirSync(join(file, '..'), { recursive: true });
+  writeFileSync(file, text);
+  const t = new Date(Date.now() - ageMin * 60000);
+  utimesSync(file, t, t);
+};
+const code = (extra) => `function total(items) {\n  let sum = 0;\n  for (const item of items) {\n    sum += item.price;\n  }\n  return sum;\n}\n\n${extra}\nexport default total;\n`;
+put(join(L, 'src/app.js'), code('// version one'), 60);
+put(join(R, 'src/app.js'), code('// version two\nconsole.log("ready");'), 10);
+put(join(L, 'src/same.js'), 'export const same = true;\n');
+put(join(R, 'src/same.js'), 'export const same = true;\n');
+put(join(L, 'src/only-left.js'), 'left\n');
+put(join(R, 'docs/only-right.md'), '# right\n');
+put(join(L, 'notes.txt'), 'hello\nworld\n', 5);
+put(join(R, 'notes.txt'), 'hello\nthere\n', 50);
+put(join(L, 'data.csv'), 'id,name,city\n1,Ann,Oslo\n2,Bob,Rome\n3,Cy,Lima\n');
+put(join(R, 'data.csv'), 'id,city,name\n1,Oslo,Ann\n2,Paris,Bob\n4,Dee,Kyiv\n');
+put(join(L, 'blob.bin'), Buffer.from(Array.from({ length: 600 }, (_, i) => i % 256)));
+put(join(R, 'blob.bin'), Buffer.from(Array.from({ length: 600 }, (_, i) => (i === 300 ? 0 : i % 256))));
+put(join(root, 'merge/base.txt'), 'one\ntwo\nthree\nfour\nfive\n');
+put(join(root, 'merge/mine.txt'), 'ONE\ntwo\nthree\nfour\nfive mine\n');
+put(join(root, 'merge/theirs.txt'), 'one\ntwo\nthree\nFOUR\nfive theirs\n');
+// A tiny PNG: 4 x 4 pixels of one colour, except one pixel when `odd` is set.
+const png = (odd) => {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(4, 0);
+  head.writeUInt32BE(4, 4);
+  head.set([8, 2, 0, 0, 0], 8);
+  const rows = Buffer.alloc(4 * 13);
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) rows.set(odd && x === 1 && y === 2 ? [255, 0, 0] : [20, 120, 220], y * 13 + 1 + x * 3);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+};
+put(join(root, 'pics/a.png'), png(false));
+put(join(root, 'pics/b.png'), png(true));
+const userData = join(root, 'profile');
+mkdirSync(userData);
+writeFileSync(join(userData, 'settings.json'), JSON.stringify({ leftPath: L, rightPath: R, useTrash: false }));
+
+let failed = 0;
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ` ${detail}`}`);
+};
+
+const app = await electron.launch({ args: ['.', ...(process.platform === 'linux' ? ['--no-sandbox', '--disable-gpu'] : [])], env: { ...process.env, NEXA_USER_DATA: userData } });
+const page = await app.firstWindow();
+page.on('pageerror', (e) => check('no script errors', false, e.message));
+const shot = async (name) => shots && (await page.screenshot({ path: join(shots, `${name}.png`) }));
+const names = (side) => page.locator(`.panel[data-side="${side}"] .row .nm`).allTextContents();
+const key = (k) => page.keyboard.press(k);
+const type = async (text) => {
+  await page.locator('.modal input').first().fill(text);
+  await key('Enter');
+};
+const row = (side, name) => page.locator(`.panel[data-side="${side}"] .row[data-name="${name}"]`);
+
+try {
+  await page.waitForSelector('.panel .row');
+  check('both panels list their folders', (await names('left')).includes('notes.txt') && (await names('right')).includes('docs'), JSON.stringify(await names('left')));
+  await shot('01-commander');
+
+  // F7 new folder, F5 copy, F6 move, F2 rename, F8 delete
+  await row('left', 'notes.txt').click();
+  await key('F7');
+  await type('made');
+  await page.waitForSelector('.panel[data-side="left"] .row[data-name="made"]');
+  check('F7 makes a folder', existsSync(join(L, 'made')));
+
+  await row('left', 'src').click();
+  await key('F5');
+  await page.waitForSelector('.modal');
+  await key('Enter');
+  // "src" exists on the right too, so app.js collides: Replace All.
+  await page.getByRole('button', { name: 'Replace All' }).click();
+  await page.waitForSelector('.modal', { state: 'detached' });
+  check('F5 copies a folder and replaces on request', readFileSync(join(R, 'src/app.js'), 'utf8').includes('version one') && existsSync(join(R, 'src/only-left.js')));
+
+  await row('left', 'made').click();
+  await key('F6');
+  await page.waitForSelector('.modal');
+  await key('Enter');
+  await page.waitForSelector('.panel[data-side="right"] .row[data-name="made"]');
+  check('F6 moves', !existsSync(join(L, 'made')) && existsSync(join(R, 'made')));
+
+  await row('right', 'made').click();
+  await key('F2');
+  await type('renamed');
+  await page.waitForSelector('.panel[data-side="right"] .row[data-name="renamed"]');
+  check('F2 renames', existsSync(join(R, 'renamed')));
+
+  await key('F8');
+  await page.getByRole('button', { name: 'Delete for Good' }).click();
+  await page.waitForSelector('.panel[data-side="right"] .row[data-name="renamed"]', { state: 'detached' });
+  check('F8 deletes', !existsSync(join(R, 'renamed')));
+
+  // Pack into a zip, then open the zip like a folder.
+  await row('left', 'src').click();
+  await key('Alt+F5');
+  await page.waitForSelector('.modal');
+  await key('Enter');
+  await page.waitForSelector('.panel[data-side="right"] .row[data-name="src.zip"]');
+  await row('right', 'src.zip').dblclick();
+  await page.waitForSelector('.panel[data-side="right"] .row[data-name="src"]');
+  await row('right', 'src').dblclick();
+  await page.waitForSelector('.panel[data-side="right"] .row[data-name="app.js"]');
+  check('a zip opens like a folder', (await names('right')).includes('only-left.js'));
+  // Copy one file out of the zip into the left panel's folder.
+  await row('right', 'only-left.js').click();
+  await key('F5');
+  await type(join(L, 'unzipped.js'));
+  await page.waitForFunction(() => !document.querySelector('.modal'));
+  check('files copy out of a zip', existsSync(join(L, 'unzipped.js')) && readFileSync(join(L, 'unzipped.js'), 'utf8') === 'left\n');
+  await key('Backspace');
+  await page.waitForSelector('.panel[data-side="right"] .row[data-name="app.js"]', { state: 'detached' });
+  await key('Backspace');
+  await page.waitForSelector('.panel[data-side="right"] .row[data-name="src.zip"]');
+  rmSync(join(L, 'unzipped.js'));
+  rmSync(join(R, 'src.zip'));
+  // Put the right side back to how the comparison tests expect it.
+  put(join(R, 'src/app.js'), code('// version two\nconsole.log("ready");'), 10);
+  rmSync(join(R, 'src/only-left.js'));
+  await key('Control+r');
+
+  // Find files
+  await row('left', 'notes.txt').click();
+  await key('Alt+F7');
+  await page.locator('.modal input').nth(0).fill('*.js');
+  await page.locator('.modal input').nth(1).fill('version one');
+  await key('Enter');
+  await page.waitForFunction(() => document.querySelector('.modal [role=status]')?.textContent?.includes('found.'));
+  check('find by name and text', (await page.locator('.results .nm').allTextContents()).join() === 'app.js', (await page.locator('.results .nm').allTextContents()).join());
+  await key('Escape');
+
+  // Folder compare (F9 with nothing selected compares the two panel folders)
+  await row('left', 'src').click();
+  await key('F9');
+  await page.waitForSelector('.cmp-row');
+  const status = await page.locator('.session:visible footer.status').textContent();
+  check('folder compare counts', /2 same/.test(status) && /1 newer on left/.test(status) && /1 newer on right/.test(status) && /1 only on left/.test(status) && /1 only on right/.test(status) && /1 different/.test(status), status);
+  await shot('02-folder-compare');
+
+  // Sync: update both
+  await page.getByRole('button', { name: /Sync…/ }).click();
+  await page.getByText('Update both', { exact: true }).click();
+  await shot('03-sync');
+  await page.getByRole('button', { name: 'Sync Now' }).click();
+  await page.waitForFunction(() => /0 only on left/.test(document.querySelector('.session:not([style*="none"]) footer.status')?.textContent ?? ''));
+  check('sync copies in both directions', existsSync(join(R, 'src/only-left.js')) && existsSync(join(L, 'docs/only-right.md')) && readFileSync(join(R, 'notes.txt'), 'utf8') === 'hello\nworld\n' && readFileSync(join(L, 'src/app.js'), 'utf8').includes('version two'));
+  put(join(L, 'src/app.js'), code('// version one'), 60);
+
+  // Text compare, opened from the folder compare
+  await page.getByRole('button', { name: /Refresh/ }).click();
+  await page.locator('.cmp-row[data-rel="src/app.js"] .half.left').dblclick();
+  await page.waitForSelector('.cm-mergeView');
+  await page.waitForFunction(() => /difference/.test(document.querySelector('.session:not([style*="none"]) footer.status')?.textContent ?? ''));
+  await shot('04-text-compare');
+  await page.locator('.cm-merge-a .cm-content').click();
+  await key('F8');
+  await page.getByTitle('Copy the difference under the cursor to the right').click();
+  await key('Control+s');
+  await page.waitForFunction(() => /same/.test(document.querySelector('.session:not([style*="none"]) footer.status .same')?.textContent ?? ''));
+  check('text compare copies a difference across and saves', readFileSync(join(R, 'src/app.js'), 'utf8') === readFileSync(join(L, 'src/app.js'), 'utf8'), readFileSync(join(R, 'src/app.js'), 'utf8'));
+  await key('Control+w');
+
+  // Table, hex, three-way merge, picture: opened through the "new comparison" tabs
+  const openSession = async (label, paths) => {
+    await page.getByRole('button', { name: 'New comparison' }).click();
+    await page.locator('.tiles button', { hasText: label }).click();
+    const inputs = page.locator('.session:visible .path-field input');
+    for (let i = 0; i < paths.length; i++) {
+      await inputs.nth(i).fill(paths[i]);
+      await inputs.nth(i).press('Enter');
+    }
+  };
+  const footer = () => page.locator('.session:visible footer.status').textContent();
+
+  await openSession('Table Compare', [join(L, 'data.csv'), join(R, 'data.csv')]);
+  await page.waitForSelector('.t-body .t-row');
+  check('table compare lines columns up by heading', /1 same/.test(await footer()) && /1 changed/.test(await footer()) && /1 only on left/.test(await footer()) && /1 only on right/.test(await footer()), await footer());
+  await shot('05-table-compare');
+  await key('Control+w');
+
+  await openSession('Hex Compare', [join(L, 'blob.bin'), join(R, 'blob.bin')]);
+  await page.waitForSelector('.hex-row');
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.waitForFunction(() => /0x12C/.test(document.querySelector('.session:not([style*="none"]) footer.status')?.textContent ?? ''));
+  check('hex compare finds the changed byte', (await page.locator('.hex-row .bytes span.d').count()) === 2);
+  await shot('06-hex-compare');
+  await key('Control+w');
+
+  await openSession('Three-Way Merge', [join(root, 'merge/mine.txt'), join(root, 'merge/base.txt'), join(root, 'merge/theirs.txt')]);
+  await page.waitForSelector('.conflict-card');
+  check('merge finds one conflict', /1 of 1 conflict still/.test(await footer()), await footer());
+  await page.getByRole('button', { name: 'Take Both' }).click();
+  const merged = await page.locator('.result .cm-content').innerText();
+  check('merge combines both sides', merged.replace(/\n+$/, '') === 'ONE\ntwo\nthree\nfour\nfive mine\nFOUR\nfive theirs', JSON.stringify(merged));
+  await shot('07-merge');
+
+  await key('Control+w');
+  await page.getByRole('button', { name: 'Close Without Saving' }).click();
+
+  await openSession('Picture Compare', [join(root, 'pics/a.png'), join(root, 'pics/b.png')]);
+  await page.waitForFunction(() => /pixel/.test(document.querySelector('.session:not([style*="none"]) footer.status')?.textContent ?? ''));
+  check('picture compare counts the differing pixels', /^1 pixels differ \(6\.25%\)/.test(await footer()), await footer());
+  await key('Control+w');
+
+  // F3 view and F4 edit from the panels
+  await page.locator('.tab').first().click();
+  await key('Control+r');
+  await row('left', 'notes.txt').click();
+  await key('F3');
+  await page.waitForSelector('.session:visible .cm-content');
+  check('F3 shows a text file', (await page.locator('.session:visible .cm-content').innerText()).startsWith('hello'));
+  await key('Control+w');
+  await row('left', 'notes.txt').click();
+  await key('F4');
+  await page.locator('.session:visible .cm-content').click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.type('edited ');
+  await key('Control+s');
+  await page.waitForFunction(() => /^Editing/.test(document.querySelector('.session:not([style*="none"]) footer.status')?.textContent ?? ''));
+  check('F4 edits and saves', readFileSync(join(L, 'notes.txt'), 'utf8').startsWith('edited hello'));
+  await key('Control+w');
+  await row('left', 'blob.bin').click();
+  await key('F3');
+  await page.waitForSelector('.session:visible .hex-row');
+  check('F3 shows other files as hex', (await page.locator('.session:visible .hex-row').first().innerText()).includes('00000000'));
+  await key('Control+w');
+
+  // About and Settings from the top-right icons
+  await page.getByRole('button', { name: 'About' }).click();
+  await page.waitForFunction(() => /Version \d/.test(document.querySelector('.about')?.textContent ?? ''));
+  check('About shows the version', /Version \d+\.\d+\.\d+/.test(await page.locator('.about').innerText()));
+  await page.locator('.about .update button').click();
+  await page.waitForFunction(() => /newest version|GitHub|limiting|installer|connection|ready|downloaded/i.test(document.querySelector('.about .update p')?.textContent ?? ''), null, { timeout: 30000 });
+  console.log(`     Check for Updates said: ${await page.locator('.about .update p').textContent()}`);
+  await shot('08-about');
+  await key('Escape');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.locator('.settings select').first().selectOption('classic');
+  await shot('09-settings');
+  await key('Escape');
+  check('the theme changes', (await page.evaluate(() => document.documentElement.dataset.theme)) === 'classic');
+  await shot('10-classic');
+  await page.evaluate(() => window.api.setDirty(false));
+} catch (err) {
+  check('the run finished', false, err.stack);
+  await shot('99-failure').catch(() => {});
+} finally {
+  await app.evaluate(({ app }) => app.exit(0)).catch(() => {});
+  rmSync(root, { recursive: true, force: true });
+}
+console.log(failed ? `${failed} check(s) failed` : 'All checks passed');
+process.exit(failed ? 1 : 0);

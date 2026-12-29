@@ -1,0 +1,373 @@
+// Folder listings and the copy, move, delete and pack jobs behind F5, F6 and F8.
+import { execFile } from 'node:child_process';
+import { createReadStream, createWriteStream, type Dirent, existsSync } from 'node:fs';
+import { copyFile, lstat, mkdir, readdir, readlink, rename, rm, rmdir, stat, statfs, symlink, unlink, utimes } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, dirname, extname, join, parse, resolve, sep } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { promisify } from 'node:util';
+import { ARCHIVE_MARK, isZipName, parent as parentOf, splitArchive } from '../shared/paths';
+import type { ConflictAnswer, Entry, FileInfo, JobState, Listing, Op, Place } from '../shared/types';
+import { extractZip, listZip, measureZip, packZip } from './zip';
+
+const exec = promisify(execFile);
+const WIN = process.platform === 'win32';
+
+async function windowsHidden(dir: string): Promise<Set<string>> {
+  // Node doesn't report the Windows "hidden" attribute. "dir /a:h /b" lists hidden names quickly.
+  try {
+    const { stdout } = await exec('cmd', ['/d', '/c', 'dir', '/a:h', '/b', dir], { windowsHide: true, maxBuffer: 1 << 26 });
+    return new Set(stdout.split(/\r?\n/).filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
+async function toEntry(dir: string, d: Dirent, hidden: Set<string> | null): Promise<Entry> {
+  const path = join(dir, d.name);
+  let isDir = d.isDirectory();
+  let size = 0;
+  let mtime = 0;
+  try {
+    const s = d.isSymbolicLink() ? await stat(path) : await lstat(path);
+    isDir = s.isDirectory();
+    size = isDir ? 0 : s.size;
+    mtime = s.mtimeMs;
+  } catch {
+    // A broken link or a file we may not read: still list it.
+  }
+  return { name: d.name, path, isDir, isLink: d.isSymbolicLink(), size, mtime, hidden: d.name.startsWith('.') || !!hidden?.has(d.name) };
+}
+
+export async function list(path: string, showHidden: boolean): Promise<Listing> {
+  const a = splitArchive(path);
+  try {
+    if (a) return { path, parent: parentOf(path), entries: await listZip(a.zip, a.inner), archive: true };
+    const dir = resolve(path);
+    const [dirents, hidden] = await Promise.all([readdir(dir, { withFileTypes: true }), WIN ? windowsHidden(dir) : null]);
+    const entries: Entry[] = [];
+    // In batches, so a folder with 50,000 files doesn't open 50,000 handles at once.
+    for (let i = 0; i < dirents.length; i += 256) entries.push(...(await Promise.all(dirents.slice(i, i + 256).map((d) => toEntry(dir, d, hidden)))));
+    const free = await statfs(dir).then((s) => s.bavail * s.bsize, () => undefined);
+    return { path: dir, parent: parentOf(dir), entries: showHidden ? entries : entries.filter((e) => !e.hidden), archive: false, free };
+  } catch (err) {
+    return { path, parent: parentOf(path), entries: [], archive: !!a, error: explain(err) };
+  }
+}
+
+export function explain(err: unknown): string {
+  const e = err as NodeJS.ErrnoException;
+  const what = e?.path ? ` (${basename(String(e.path))})` : '';
+  switch (e?.code) {
+    case 'ENOENT':
+      return `That file or folder no longer exists${what}.`;
+    case 'EACCES':
+    case 'EPERM':
+      return `You don't have permission to do that${what}.`;
+    case 'EEXIST':
+      return `Something with that name already exists${what}.`;
+    case 'ENOTEMPTY':
+      return `The folder isn't empty${what}.`;
+    case 'ENOSPC':
+      return "There isn't enough free disk space.";
+    case 'EBUSY':
+      return `The file is in use by another program${what}.`;
+    case 'ENOTDIR':
+      return `That isn't a folder${what}.`;
+    default:
+      return e?.message ? String(e.message) : 'Something went wrong.';
+  }
+}
+
+export async function places(): Promise<Place[]> {
+  const home = homedir();
+  const out: Place[] = [{ name: 'Home', path: home, kind: 'home' }];
+  for (const n of ['Desktop', 'Documents', 'Downloads', 'Pictures']) if (existsSync(join(home, n))) out.push({ name: n, path: join(home, n), kind: 'folder' });
+  if (WIN) {
+    for (let c = 65; c <= 90; c++) {
+      const root = `${String.fromCharCode(c)}:\\`;
+      if (existsSync(root)) out.push({ name: root, path: root, kind: 'drive' });
+    }
+  } else {
+    out.push({ name: '/', path: '/', kind: 'drive' });
+    for (const base of process.platform === 'darwin' ? ['/Volumes'] : ['/media', '/mnt']) {
+      const names = await readdir(base).catch(() => [] as string[]);
+      for (const n of names) if (!n.startsWith('.')) out.push({ name: n, path: join(base, n), kind: 'drive' });
+    }
+  }
+  return out;
+}
+
+export async function dirSize(path: string, signal?: AbortSignal): Promise<{ files: number; bytes: number }> {
+  let files = 0;
+  let bytes = 0;
+  const walk = async (p: string): Promise<void> => {
+    signal?.throwIfAborted();
+    const s = await lstat(p).catch(() => null);
+    if (!s) return;
+    if (s.isDirectory()) {
+      const names = await readdir(p).catch(() => [] as string[]);
+      for (const n of names) await walk(join(p, n));
+    } else {
+      files++;
+      bytes += s.size;
+    }
+  };
+  await walk(path);
+  return { files, bytes };
+}
+
+/** A free name beside `path`: "a.txt" becomes "a (2).txt". */
+export function freeName(path: string): string {
+  const ext = extname(path);
+  const stem = path.slice(0, path.length - ext.length);
+  for (let i = 2; ; i++) {
+    const p = `${stem} (${i})${ext}`;
+    if (!existsSync(p)) return p;
+  }
+}
+
+const samePath = (a: string, b: string): boolean => (WIN || process.platform === 'darwin' ? a.toLowerCase() === b.toLowerCase() : a === b);
+const isInside = (child: string, dir: string): boolean => {
+  const c = WIN ? child.toLowerCase() : child;
+  const d = WIN ? dir.toLowerCase() : dir;
+  return c === d || c.startsWith(d.endsWith(sep) ? d : d + sep);
+};
+
+async function copyOneFile(src: string, dest: string, onBytes: (n: number) => void, signal: AbortSignal): Promise<void> {
+  const s = await stat(src);
+  if (s.size < 4 * 1024 * 1024) {
+    await copyFile(src, dest);
+    onBytes(s.size);
+  } else {
+    const input = createReadStream(src, { highWaterMark: 1 << 20 });
+    input.on('data', (c) => onBytes(c.length));
+    try {
+      await pipeline(input, createWriteStream(dest), { signal });
+    } catch (err) {
+      await rm(dest, { force: true }).catch(() => {});
+      throw err;
+    }
+  }
+  await utimes(dest, s.atime, s.mtime).catch(() => {});
+}
+
+export interface JobHost {
+  emit(state: JobState): void;
+  trash(path: string): Promise<void>;
+}
+
+export class Job {
+  readonly state: JobState;
+  private controller = new AbortController();
+  private policy: 'overwrite' | 'skip' | null = null;
+  private waiting: ((a: ConflictAnswer) => void) | null = null;
+  private lastEmit = 0;
+
+  constructor(id: number, title: string, private ops: Op[], private host: JobHost, overwrite = false) {
+    if (overwrite) this.policy = 'overwrite';
+    this.state = { id, title, status: 'counting', current: '', doneBytes: 0, totalBytes: 0, doneFiles: 0, totalFiles: 0, errors: [] };
+  }
+
+  cancel(): void {
+    this.controller.abort();
+    this.waiting?.('cancel');
+  }
+
+  answer(a: ConflictAnswer): void {
+    this.waiting?.(a);
+  }
+
+  private emit(force = false): void {
+    const now = Date.now();
+    if (!force && now - this.lastEmit < 80) return;
+    this.lastEmit = now;
+    this.host.emit({ ...this.state, errors: [...this.state.errors] });
+  }
+
+  private get signal(): AbortSignal {
+    return this.controller.signal;
+  }
+
+  private bytes = (n: number, name?: string): void => {
+    this.state.doneBytes += n;
+    if (name) this.state.current = name;
+    this.emit();
+  };
+
+  private fail(path: string, err: unknown): void {
+    if (this.signal.aborted) return;
+    if (this.state.errors.length < 200) this.state.errors.push(`${basename(path)}: ${explain(err)}`);
+  }
+
+  async run(): Promise<JobState> {
+    this.emit(true);
+    try {
+      for (const op of this.ops) {
+        if (op.type === 'pack') {
+          for (const s of op.sources) await this.count(s);
+        } else if (op.type === 'copy' || op.type === 'move') await this.count(op.src);
+        else this.state.totalFiles++;
+      }
+      this.state.status = 'running';
+      this.emit(true);
+      for (const op of this.ops) {
+        this.signal.throwIfAborted();
+        try {
+          if (op.type === 'copy' || op.type === 'move') await this.transfer(op.src, op.dest, op.type === 'move');
+          else if (op.type === 'pack') {
+            this.state.current = basename(op.dest);
+            try {
+              await packZip(op.sources, op.dest, (n, name) => (this.state.doneFiles++, this.bytes(n, name)), this.signal);
+            } catch (err) {
+              await rm(op.dest, { force: true }).catch(() => {});
+              throw err;
+            }
+          } else {
+            this.state.current = basename(op.src);
+            this.emit();
+            if (op.type === 'trash') await this.host.trash(op.src);
+            else await rm(op.src, { recursive: true, force: true, maxRetries: 2 });
+            this.state.doneFiles++;
+          }
+        } catch (err) {
+          if (this.signal.aborted) throw err;
+          this.fail('src' in op ? op.src : op.dest, err);
+        }
+      }
+      this.state.status = 'done';
+    } catch (err) {
+      this.state.status = this.signal.aborted ? 'cancelled' : 'done';
+      if (!this.signal.aborted) this.state.errors.push(explain(err));
+    }
+    this.state.conflict = undefined;
+    this.emit(true);
+    return this.state;
+  }
+
+  private async count(src: string): Promise<void> {
+    const a = splitArchive(src);
+    const n = a ? await measureZip(a.zip, a.inner).catch(() => ({ files: 0, bytes: 0 })) : await dirSize(src, this.signal);
+    this.state.totalFiles += n.files;
+    this.state.totalBytes += n.bytes;
+    this.emit();
+  }
+
+  /** Decides where a file that would land on `dest` goes: `dest`, a new name beside it, or null to skip it. */
+  private async place(src: FileInfo, dest: string): Promise<string | null> {
+    const there = await stat(dest).catch(() => null);
+    if (!there) return dest;
+    if (there.isDirectory()) throw new Error(`A folder named "${basename(dest)}" is in the way.`);
+    let answer: ConflictAnswer | null = this.policy;
+    if (!answer) {
+      this.state.status = 'conflict';
+      this.state.conflict = { src, dest: { path: dest, size: there.size, mtime: there.mtimeMs } };
+      this.emit(true);
+      answer = await new Promise<ConflictAnswer>((ok) => (this.waiting = ok));
+      this.waiting = null;
+      this.state.status = 'running';
+      this.state.conflict = undefined;
+      this.emit(true);
+    }
+    if (answer === 'cancel') {
+      this.controller.abort();
+      this.signal.throwIfAborted();
+    }
+    if (answer === 'overwriteAll') this.policy = answer = 'overwrite';
+    if (answer === 'skipAll') this.policy = answer = 'skip';
+    if (answer === 'keepBoth') return freeName(dest);
+    return answer === 'overwrite' ? dest : null;
+  }
+
+  private async transfer(src: string, dest: string, move: boolean): Promise<void> {
+    this.signal.throwIfAborted();
+    const a = splitArchive(src);
+    if (a) {
+      await extractZip(
+        a.zip,
+        a.inner,
+        dest,
+        (target, item) => this.place({ path: `${a.zip}${ARCHIVE_MARK}${a.inner}`, size: item.size, mtime: item.mtime }, target).then((p) => (this.state.doneFiles++, p)),
+        this.bytes,
+        this.signal,
+      );
+      return;
+    }
+    const s = await lstat(src);
+    this.state.current = basename(src);
+    this.emit();
+    if (s.isDirectory()) {
+      if (isInside(resolve(dest), resolve(src))) throw new Error("A folder can't be copied or moved into itself.");
+      const there = await stat(dest).catch(() => null);
+      if (there && !there.isDirectory()) throw new Error(`A file named "${basename(dest)}" is in the way.`);
+      if (move && !there && (await this.tryRename(src, dest))) {
+        const n = await dirSize(dest).catch(() => ({ files: 0, bytes: 0 }));
+        this.state.doneFiles += n.files;
+        this.bytes(n.bytes);
+        return;
+      }
+      await mkdir(dest, { recursive: true });
+      for (const name of await readdir(src)) {
+        try {
+          await this.transfer(join(src, name), join(dest, name), move);
+        } catch (err) {
+          if (this.signal.aborted) throw err;
+          this.fail(join(src, name), err);
+        }
+      }
+      if (move) await rmdir(src).catch(() => {}); // stays when something in it was skipped
+      else await utimes(dest, s.atime, s.mtime).catch(() => {});
+      return;
+    }
+    if (samePath(resolve(src), resolve(dest))) {
+      if (move) return;
+      dest = freeName(dest); // copying a file onto itself makes a copy beside it
+    }
+    const target = await this.place({ path: src, size: s.size, mtime: s.mtimeMs }, dest);
+    this.state.doneFiles++;
+    if (!target) {
+      this.bytes(s.size);
+      return;
+    }
+    if (s.isSymbolicLink()) {
+      await rm(target, { force: true });
+      await symlink(await readlink(src), target);
+      if (move) await unlink(src);
+      return;
+    }
+    if (move) {
+      if (target === dest && existsSync(target)) await rm(target, { force: true });
+      if (await this.tryRename(src, target)) {
+        this.bytes(s.size);
+        return;
+      }
+    }
+    await copyOneFile(src, target, this.bytes, this.signal);
+    if (move) await unlink(src);
+  }
+
+  /** A rename is instant, but only works within one drive. */
+  private async tryRename(src: string, dest: string): Promise<boolean> {
+    try {
+      await rename(src, dest);
+      return true;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EXDEV') return false;
+      throw err;
+    }
+  }
+}
+
+export async function makeDir(path: string): Promise<void> {
+  if (existsSync(path)) throw Object.assign(new Error(), { code: 'EEXIST', path });
+  await mkdir(path, { recursive: true });
+}
+
+export async function renamePath(from: string, to: string): Promise<void> {
+  if (!samePath(from, to) && existsSync(to)) throw Object.assign(new Error(), { code: 'EEXIST', path: to });
+  await mkdir(dirname(to), { recursive: true });
+  await rename(from, to);
+}
+
+export const rootOf = (p: string): string => parse(p).root;
+export { isZipName };

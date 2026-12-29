@@ -1,0 +1,314 @@
+// Everything the function keys, menus and buttons do.
+import { baseName, fileKind, isArchivePath, isZipName, join, parent as parentOf } from '@shared/paths';
+import type { Entry, Op, SessionKind } from '@shared/types';
+import { closeTab, get, goUp, isUp, navigate, openTab, other, refresh, refreshBoth, saveSettings, targets, toast, type Side } from './store';
+
+const api = window.api;
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+const describe = (items: Entry[]): string => (items.length === 1 ? `"${items[0]!.name}"` : plural(items.length, 'item'));
+
+/** Runs a file job and refreshes both panels when it ends. */
+export async function runJob(title: string, ops: Op[], overwrite = false): Promise<void> {
+  const id = await api.startJob(title, ops, overwrite);
+  await new Promise<void>((done) => {
+    const off = api.onJob((j) => {
+      if (j.id !== id || (j.status !== 'done' && j.status !== 'cancelled')) return;
+      off();
+      done();
+    });
+  });
+  await refreshBoth();
+}
+
+/** Picks the right comparison for two files, looking inside when the name doesn't say. */
+export async function compareFiles(left: string, right: string): Promise<void> {
+  let kind: SessionKind;
+  const kinds = [fileKind(baseName(left)), fileKind(baseName(right))];
+  if (kinds.every((k) => k === 'image')) kind = 'picture';
+  else if (kinds.every((k) => k === 'table')) kind = 'table';
+  else if (kinds.includes('unknown')) {
+    const heads = await Promise.all([api.readBytes(left, 0, 8192), api.readBytes(right, 0, 8192)]);
+    kind = heads.some((h) => h.includes(0)) ? 'hex' : 'text';
+  } else kind = kinds.includes('image') ? 'hex' : 'text';
+  openTab(kind, left, right);
+}
+
+function needRealFolder(side: Side, what: string): boolean {
+  if (!get().panels[side].archive) return true;
+  toast(`Zip files are read-only here, so you can't ${what} inside one. Copy the files out first.`);
+  return false;
+}
+
+function transfer(move: boolean): void {
+  const s = get();
+  const from = s.side;
+  const items = targets(from);
+  if (!items.length) return;
+  if (move && !needRealFolder(from, 'move files')) return;
+  if (!needRealFolder(other(from), move ? 'move files' : 'copy files')) return;
+  const verb = move ? 'Move' : 'Copy';
+  s.set({
+    dialog: {
+      type: 'prompt',
+      title: `${verb} ${describe(items)}`,
+      label: `${verb} to:`,
+      value: s.panels[other(from)].path,
+      ok: verb,
+      note: items.length === 1 ? 'To give it a new name too, add the name to the end of the folder.' : undefined,
+      onOk: async (value) => {
+        let dest = value.trim();
+        if (!dest) return;
+        // A bare name means "here, under this name".
+        if (!/[\\/]/.test(dest)) dest = join(s.panels[from].path, dest);
+        const target = await api.stat(dest);
+        const intoFolder = !!target?.isDir || items.length > 1 || /[\\/]$/.test(dest);
+        const ops: Op[] = items.map((e) => ({ type: move ? 'move' : 'copy', src: e.path, dest: intoFolder ? join(dest.replace(/[\\/]+$/, '') || dest, e.name) : dest }));
+        await runJob(`${move ? 'Moving' : 'Copying'} ${describe(items)}`, ops);
+        get().setPanel(from, { selected: new Set() });
+      },
+    },
+  });
+}
+
+function remove(permanent: boolean): void {
+  const s = get();
+  const side = s.side;
+  const items = targets(side);
+  if (!items.length || !needRealFolder(side, 'delete files')) return;
+  const trash = s.settings.useTrash && !permanent;
+  const go = (): void => void runJob(`Deleting ${describe(items)}`, items.map((e) => ({ type: trash ? 'trash' : 'delete', src: e.path })));
+  const bin = api.platform === 'win32' ? 'Recycle Bin' : 'Trash';
+  if (!s.settings.confirmDelete && trash) return go();
+  s.set({
+    dialog: {
+      type: 'confirm',
+      title: `Delete ${describe(items)}?`,
+      message: trash ? `${items.length === 1 ? 'It' : 'They'} will be moved to the ${bin}.` : `${items.length === 1 ? 'It' : 'They'} will be deleted for good. This can't be undone.`,
+      ok: trash ? `Move to ${bin}` : 'Delete for Good',
+      danger: true,
+      onOk: go,
+    },
+  });
+}
+
+function create(kind: 'folder' | 'file'): void {
+  const s = get();
+  const side = s.side;
+  if (!needRealFolder(side, `make a ${kind}`)) return;
+  s.set({
+    dialog: {
+      type: 'prompt',
+      title: kind === 'folder' ? 'New folder' : 'New file',
+      label: 'Name:',
+      value: '',
+      ok: 'Create',
+      onOk: async (value) => {
+        const name = value.trim();
+        if (!name) return;
+        const path = join(s.panels[side].path, name);
+        const err = kind === 'folder' ? await api.mkdir(path) : await api.newFile(path);
+        if (err) return toast(err);
+        await navigate(side, s.panels[side].path, name.split(/[\\/]/)[0]);
+        if (kind === 'file') openTab('edit', path);
+      },
+    },
+  });
+}
+
+function rename(): void {
+  const s = get();
+  const side = s.side;
+  const p = s.panels[side];
+  const e = p.entries[p.cursor];
+  if (!e || isUp(e) || !needRealFolder(side, 'rename files')) return;
+  s.set({
+    dialog: {
+      type: 'prompt',
+      title: `Rename "${e.name}"`,
+      label: 'New name:',
+      value: e.name,
+      ok: 'Rename',
+      selectStem: !e.isDir,
+      onOk: async (value) => {
+        const name = value.trim();
+        if (!name || name === e.name) return;
+        const err = await api.rename(e.path, join(p.path, name));
+        if (err) return toast(err);
+        await refreshBoth();
+        await navigate(side, p.path, name);
+      },
+    },
+  });
+}
+
+function pack(): void {
+  const s = get();
+  const side = s.side;
+  const items = targets(side);
+  if (!items.length || !needRealFolder(side, 'pack files') || !needRealFolder(other(side), 'make a zip')) return;
+  const name = `${items.length === 1 ? items[0]!.name.replace(/\.[^.]+$/, '') : baseName(s.panels[side].path) || 'Archive'}.zip`;
+  s.set({
+    dialog: {
+      type: 'prompt',
+      title: `Pack ${describe(items)} into a zip file`,
+      label: 'Zip file:',
+      value: join(s.panels[other(side)].path, name),
+      ok: 'Pack',
+      onOk: async (value) => {
+        const dest = value.trim();
+        if (!dest) return;
+        if (await api.stat(dest)) return toast('A file with that name already exists.');
+        await runJob(`Packing ${describe(items)}`, [{ type: 'pack', sources: items.map((e) => e.path), dest }]);
+      },
+    },
+  });
+}
+
+/** Enter: open a folder or zip, or the file in its usual program. */
+export function activate(side: Side, e: Entry): void {
+  const p = get().panels[side];
+  if (isUp(e)) return goUp(side);
+  if (e.isDir) return void navigate(side, e.path);
+  if (!p.archive && isZipName(e.name)) return void navigate(side, `${e.path}::`);
+  if (p.archive) return toast('Copy the file out of the zip (F5) to open it.');
+  void api.openPath(e.path).then((err) => err && toast(`It couldn't be opened: ${err}`));
+}
+
+function viewOrEdit(kind: 'view' | 'edit'): void {
+  const s = get();
+  const p = s.panels[s.side];
+  const e = p.entries[p.cursor];
+  if (!e || isUp(e)) return;
+  if (e.isDir) return void navigate(s.side, e.path);
+  if (p.archive) return toast('Copy the file out of the zip (F5) to open it.');
+  openTab(kind, e.path);
+}
+
+/** F9: two selected files, the files under both cursors, or else the two folders. */
+function compare(): void {
+  const s = get();
+  const { left, right } = s.panels;
+  if (left.archive || right.archive) return toast("Zip files can't be compared directly. Copy the files out first.");
+  const here = targets(s.side);
+  const there = targets(other(s.side));
+  const cur = s.panels[s.side].entries[s.panels[s.side].cursor];
+  const sel = s.panels[s.side].selected.size;
+  // Two files picked in one panel: compare those two.
+  if (sel === 2 && here.every((e) => !e.isDir)) return void compareFiles(here[0]!.path, here[1]!.path);
+  if (sel === 3 && here.every((e) => !e.isDir)) return openTab('merge', here[0]!.path, here[2]!.path, here[1]!.path);
+  if (cur && !isUp(cur) && here.length === 1 && there.length === 1 && here[0]!.isDir === there[0]!.isDir && (sel || s.panels[other(s.side)].selected.size || here[0]!.name === there[0]!.name)) {
+    const [l, r] = s.side === 'left' ? [here[0]!, there[0]!] : [there[0]!, here[0]!];
+    return l.isDir ? openTab('folder', l.path, r.path) : void compareFiles(l.path, r.path);
+  }
+  openTab('folder', left.path, right.path);
+}
+
+let lastCommand = '';
+let lastTime = 0;
+
+export function run(command: string): void {
+  // A key can arrive both from the window and from the menu bar; act on it once.
+  const now = Date.now();
+  if (command === lastCommand && now - lastTime < 120) return;
+  lastCommand = command;
+  lastTime = now;
+
+  const s = get();
+  const tab = s.tabs.find((t) => t.id === s.active)!;
+  if (command.startsWith('new:')) return openTab(command.slice(4) as SessionKind);
+  switch (command) {
+    case 'about':
+    case 'settings':
+    case 'help':
+      return s.set({ overlay: command, dialog: null });
+    case 'updates':
+      s.set({ overlay: 'about', dialog: null });
+      return api.updateAct('run');
+    case 'nexttab': {
+      const i = s.tabs.indexOf(tab);
+      return s.set({ active: s.tabs[(i + 1) % s.tabs.length]!.id });
+    }
+    case 'closetab':
+      return closeTab(tab.id);
+    case 'quit':
+      return api.quit();
+    case 'launcher':
+      return s.set({ dialog: { type: 'launcher' } });
+  }
+  // The rest belong to the file panels.
+  if (tab.kind !== 'commander' || s.dialog || s.overlay) return;
+  switch (command) {
+    case 'view':
+      return viewOrEdit('view');
+    case 'edit':
+      return viewOrEdit('edit');
+    case 'copy':
+      return transfer(false);
+    case 'move':
+      return transfer(true);
+    case 'rename':
+      return rename();
+    case 'delete':
+      return remove(false);
+    case 'deleteForGood':
+      return remove(true);
+    case 'mkdir':
+      return create('folder');
+    case 'newfile':
+      return create('file');
+    case 'pack':
+      return pack();
+    case 'find':
+      return s.set({ dialog: { type: 'find', dir: s.panels[s.side].path } });
+    case 'compare':
+      return compare();
+    case 'sync':
+      if (s.panels.left.archive || s.panels.right.archive) return toast("Zip files can't be synced.");
+      return openTab('folder', s.panels.left.path, s.panels.right.path);
+    case 'refresh':
+      return void refreshBoth();
+    case 'hidden':
+      return void saveSettings({ showHidden: !s.settings.showHidden }).then(refreshBoth);
+    case 'swap': {
+      const { left, right } = s.panels;
+      void Promise.all([navigate('left', right.path), navigate('right', left.path)]);
+      return;
+    }
+    case 'mirror':
+      return void navigate(other(s.side), s.panels[s.side].path);
+    case 'terminal':
+      if (isArchivePath(s.panels[s.side].path)) return;
+      return api.openTerminal(s.panels[s.side].path);
+    case 'bookmark': {
+      const path = s.panels[s.side].path;
+      const has = s.settings.bookmarks.includes(path);
+      void saveSettings({ bookmarks: has ? s.settings.bookmarks.filter((b) => b !== path) : [...s.settings.bookmarks, path] });
+      return toast(has ? 'Removed from favourites.' : 'Added to favourites.');
+    }
+  }
+}
+
+/** The command line under the panels. "cd" moves the panel; anything else runs in the panel's folder. */
+export async function runCommandLine(text: string): Promise<void> {
+  const s = get();
+  const side = s.side;
+  const cwd = s.panels[side].path;
+  const line = text.trim();
+  if (!line) return;
+  const cd = /^cd\s+(.+)$/i.exec(line);
+  if (cd) {
+    let to = cd[1]!.trim().replace(/^"(.*)"$/, '$1');
+    if (to === '..') return goUp(side);
+    if (to === '~') to = await api.home();
+    else if (!/^([a-zA-Z]:|[\\/])/.test(to)) to = join(cwd, to);
+    void navigate(side, to);
+    return;
+  }
+  if (isArchivePath(cwd)) return toast("Commands can't run inside a zip file.");
+  s.set({ dialog: { type: 'message', title: line, message: 'Running…', mono: true } });
+  const r = await api.run(line, cwd);
+  if (get().dialog?.type === 'message') get().set({ dialog: { type: 'message', title: line, message: r.output.trimEnd() || (r.code ? `The command failed (exit code ${r.code}).` : 'Done. The command printed nothing.'), mono: true } });
+  void refresh(side);
+}
+
+export { parentOf };

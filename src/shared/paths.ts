@@ -1,0 +1,100 @@
+// Path helpers that work the same in the main process and the window, for Windows and POSIX paths,
+// and for paths inside a zip file, which look like "C:\a\b.zip::folder/file.txt".
+export const ARCHIVE_MARK = '::';
+
+export function splitArchive(p: string): { zip: string; inner: string } | null {
+  const i = p.indexOf(ARCHIVE_MARK);
+  return i < 0 ? null : { zip: p.slice(0, i), inner: p.slice(i + ARCHIVE_MARK.length) };
+}
+
+export const isArchivePath = (p: string): boolean => p.includes(ARCHIVE_MARK);
+export const isZipName = (name: string): boolean => /\.(zip|jar|war|epub|docx|xlsx|pptx|vsix|nupkg)$/i.test(name);
+
+const isWin = (p: string): boolean => /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith('\\\\');
+const sepOf = (p: string): string => (isWin(p) ? '\\' : '/');
+
+export function join(dir: string, name: string): string {
+  const a = splitArchive(dir);
+  if (a) return `${a.zip}${ARCHIVE_MARK}${a.inner ? `${a.inner}/` : ''}${name}`;
+  const sep = sepOf(dir);
+  return dir.endsWith(sep) || dir.endsWith('/') ? dir + name : dir + sep + name;
+}
+
+/** Joins a relative path written with forward slashes. */
+export function joinRel(dir: string, rel: string): string {
+  return rel.split('/').filter(Boolean).reduce(join, dir);
+}
+
+export function parent(p: string): string | null {
+  const a = splitArchive(p);
+  if (a) {
+    if (!a.inner) return parent(a.zip);
+    const i = a.inner.lastIndexOf('/');
+    return `${a.zip}${ARCHIVE_MARK}${i < 0 ? '' : a.inner.slice(0, i)}`;
+  }
+  const t = p.replace(/[\\/]+$/, '');
+  const i = Math.max(t.lastIndexOf('/'), t.lastIndexOf('\\'));
+  if (i < 0) return null; // "C:" or ""
+  if (t === '' || /^\\\\[^\\]+\\[^\\]+$/.test(t)) return null; // "/" or a share root
+  const up = t.slice(0, i);
+  if (up === '') return '/';
+  return /^[a-zA-Z]:$/.test(up) ? `${up}\\` : up;
+}
+
+export function baseName(p: string): string {
+  const a = splitArchive(p);
+  const t = (a ? a.inner || a.zip : p).replace(/[\\/]+$/, '');
+  return t.slice(Math.max(t.lastIndexOf('/'), t.lastIndexOf('\\')) + 1) || t;
+}
+
+export function extName(name: string): string {
+  const i = name.lastIndexOf('.');
+  return i > 0 ? name.slice(i + 1).toLowerCase() : '';
+}
+
+// ---- File masks: "*.txt;*.md" or "*.txt, read?e.*" ----
+function maskToRegExp(mask: string): RegExp {
+  const body = mask.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+  return new RegExp(`^${body}$`, 'i');
+}
+
+/** Returns a test for a list of masks. An empty list matches when `empty` is true. */
+export function maskMatcher(masks: string, empty: boolean): (name: string) => boolean {
+  const list = masks.split(/[;,]/).map((m) => m.trim()).filter(Boolean).map(maskToRegExp);
+  if (!list.length) return () => empty;
+  return (name) => list.some((r) => r.test(name));
+}
+
+export function formatSize(n: number): string {
+  if (n < 1024) return `${n} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = n / 1024;
+  let u = 0;
+  while (v >= 1024 && u < units.length - 1) {
+    v /= 1024;
+    u++;
+  }
+  return `${v >= 100 ? v.toFixed(0) : v.toFixed(1)} ${units[u]}`;
+}
+
+export function formatDate(ms: number): string {
+  if (!ms) return '';
+  const d = new Date(ms);
+  const p = (n: number): string => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+const TEXT = 'txt md markdown log ini cfg conf json jsonc yaml yml xml html htm css scss less js jsx mjs cjs ts tsx py rb php java kt c h cpp hpp cc cs go rs swift sh bash zsh ps1 psm1 bat cmd sql toml gradle properties env gitignore dockerfile tf tfvars vue svelte lua pl r m mm tex srt vtt svg plist reg patch diff';
+const IMAGE = 'png jpg jpeg gif bmp webp ico avif';
+const TABLE = 'csv tsv tab';
+const set = (s: string): Set<string> => new Set(s.split(' '));
+const sets = { text: set(TEXT), image: set(IMAGE), table: set(TABLE) };
+
+/** The best way to show or compare a file, going by its name. "unknown" files are sniffed when opened. */
+export function fileKind(name: string): 'text' | 'image' | 'table' | 'unknown' {
+  const ext = extName(name);
+  if (sets.image.has(ext)) return 'image';
+  if (sets.table.has(ext)) return 'table';
+  if (sets.text.has(ext) || !ext) return ext ? 'text' : 'unknown';
+  return 'unknown';
+}

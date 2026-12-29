@@ -1,0 +1,92 @@
+{
+  "name": "nexacommander",
+  "productName": "NexaCommander",
+  "version": "1.0.0",
+  "description": "A two-panel file manager with folder, text, table, picture and hex comparison, three-way merge and folder sync. An App by NexaSecure Cloud and AI.",
+  "main": "out/main/index.js",
+  "license": "MIT",
+  "author": { "name": "NexaSecure Cloud and AI" },
+  "homepage": "https://github.com/atifrather001/NexaCommander",
+  "repository": { "type": "git", "url": "https://github.com/atifrather001/NexaCommander.git" },
+  "bugs": { "url": "https://github.com/atifrather001/NexaCommander/issues" },
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "type-check": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:app": "node scripts/smoke.mjs",
+    "dist:mac": "npm run build && electron-builder --mac --publish never",
+    "dist:win": "npm run build && electron-builder --win --x64 --publish never"
+  },
+  "build": {
+    "appId": "com.nexasecure.nexacommander",
+    "productName": "NexaCommander",
+    "copyright": "Copyright © 2026 NexaSecure Cloud and AI Inc.",
+    "directories": { "output": "release", "buildResources": "resources" },
+    "files": ["out/**", "package.json"],
+    "extraResources": [
+      { "from": "resources/icon.png", "to": "icon.png" },
+      { "from": "LICENSE", "to": "LICENSE.txt" }
+    ],
+    "mac": {
+      "target": [
+        { "target": "dmg", "arch": ["arm64", "x64"] }
+      ],
+      "category": "public.app-category.utilities",
+      "hardenedRuntime": false,
+      "identity": "-",
+      "icon": "resources/icon.png",
+      "artifactName": "${productName}-${version}-mac-${arch}.${ext}"
+    },
+    "dmg": { "title": "NexaCommander ${version}" },
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "resources/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "NexaCommander",
+      "license": "LICENSE",
+      "artifactName": "${productName}-${version}-windows-x64-setup.${ext}"
+    },
+    "afterSign": "scripts/after-sign.cjs"
+  },
+  "dependencies": {
+    "yauzl": "^3.4.0",
+    "yazl": "^3.3.1"
+  },
+  "devDependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/language-data": "^6.5.2",
+    "@codemirror/merge": "^6.13.0",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/theme-one-dark": "^6.1.3",
+    "@codemirror/view": "^6.44.5",
+    "@fontsource-variable/jetbrains-mono": "^6.0.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^18.3.33",
+    "@types/react-dom": "^18.3.7",
+    "@types/yauzl": "^3.4.0",
+    "@types/yazl": "^3.3.1",
+    "@vitejs/plugin-react": "^5.2.0",
+    "codemirror": "^6.0.2",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "lucide-react": "^1.96.0",
+    "node-diff3": "^4.0.0",
+    "playwright": "^1.66.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vitest": "^3.2.7",
+    "zustand": "^5.1.1"
+  }
+}

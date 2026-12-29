@@ -13,6 +13,24 @@ export const isWordName = (name: string): boolean => /\.docx$/i.test(name);
 export const isPdfName = (name: string): boolean => /\.pdf$/i.test(name);
 export const isZipName = (name: string): boolean => /\.(zip|jar|war|epub|vsix|nupkg)$/i.test(name);
 
+// ---- Folders on a server: "sftp://user@host:2222/folder/file" ----
+export type RemoteScheme = 'sftp' | 'ftp' | 'ftps';
+export const REMOTE_PORT: Record<RemoteScheme, number> = { sftp: 22, ftp: 21, ftps: 21 };
+export const isRemotePath = (p: string): boolean => /^(sftp|ftps?):\/\//i.test(p);
+
+export function remoteRoot(r: { scheme: RemoteScheme; user: string; host: string; port: number }): string {
+  const host = r.host.includes(':') ? `[${r.host}]` : r.host;
+  return `${r.scheme}://${r.user ? `${r.user}@` : ''}${host}${r.port && r.port !== REMOTE_PORT[r.scheme] ? `:${r.port}` : ''}`;
+}
+
+export function splitRemote(p: string): { scheme: RemoteScheme; user: string; host: string; port: number; root: string; path: string } | null {
+  const m = /^(sftp|ftps?):\/\/(?:([^@/]*)@)?(\[[^\]]+\]|[^/:]+)(?::(\d+))?(\/.*)?$/i.exec(p);
+  if (!m) return null;
+  const scheme = m[1]!.toLowerCase() as RemoteScheme;
+  const part = { scheme, user: m[2] ?? '', host: m[3]!.replace(/^\[|\]$/g, ''), port: m[4] ? Number(m[4]) : REMOTE_PORT[scheme] };
+  return { ...part, root: remoteRoot(part), path: m[5] || '/' };
+}
+
 const isWin = (p: string): boolean => /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith('\\\\');
 const sepOf = (p: string): string => (isWin(p) ? '\\' : '/');
 
@@ -35,6 +53,12 @@ export function parent(p: string): string | null {
     const i = a.inner.lastIndexOf('/');
     return `${a.zip}${ARCHIVE_MARK}${i < 0 ? '' : a.inner.slice(0, i)}`;
   }
+  const r = splitRemote(p);
+  if (r) {
+    const inner = r.path.replace(/\/+$/, '');
+    if (!inner) return null; // the top folder of the server
+    return `${r.root}${inner.slice(0, inner.lastIndexOf('/')) || '/'}`;
+  }
   const t = p.replace(/[\\/]+$/, '');
   const i = Math.max(t.lastIndexOf('/'), t.lastIndexOf('\\'));
   if (i < 0) return null; // "C:" or ""
@@ -45,6 +69,8 @@ export function parent(p: string): string | null {
 }
 
 export function baseName(p: string): string {
+  const r = splitRemote(p);
+  if (r && !r.path.replace(/\/+$/, '')) return r.host;
   const a = splitArchive(p);
   const t = (a ? a.inner || a.zip : p).replace(/[\\/]+$/, '');
   return t.slice(Math.max(t.lastIndexOf('/'), t.lastIndexOf('\\')) + 1) || t;

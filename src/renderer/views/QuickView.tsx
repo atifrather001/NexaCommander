@@ -1,6 +1,6 @@
 import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { fileKind, formatDate, formatSize } from '@shared/paths';
+import { fileKind, formatDate, formatSize, isRemotePath } from '@shared/paths';
 import type { Entry } from '@shared/types';
 import { get, isUp, useStore } from '../store';
 
@@ -27,9 +27,10 @@ async function load(e: Entry, inZip: boolean, hidden: boolean): Promise<Preview>
   if (e.isDir) {
     const l = await api.list(e.path, hidden);
     const folders = l.entries.filter((x) => x.isDir).length;
-    return { kind: 'folder', files: l.entries.length - folders, folders, size: inZip ? null : await api.dirSize(e.path) };
+    return { kind: 'folder', files: l.entries.length - folders, folders, size: inZip || isRemotePath(e.path) ? null : await api.dirSize(e.path) };
   }
   if (inZip) return { kind: 'none', message: 'Copy the file out of the zip (F5) to see inside it.' };
+  if (isRemotePath(e.path)) return { kind: 'none', message: 'This file is on a server. Press F3 to bring it here and view it.' };
   if (fileKind(e.name) === 'image') {
     if (e.size > 60_000_000) return { kind: 'none', message: 'This picture is too big for a quick preview. Press F3 to open it.' };
     return { kind: 'image', url: URL.createObjectURL(new Blob([(await api.readFile(e.path)) as BlobPart], e.name.toLowerCase().endsWith('.svg') ? { type: 'image/svg+xml' } : undefined)) };

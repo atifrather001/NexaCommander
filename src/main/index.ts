@@ -1,15 +1,17 @@
 import { exec, spawn } from 'node:child_process';
 import { type FSWatcher, watch } from 'node:fs';
-import { readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { arch, homedir, release, type as osType } from 'node:os';
 import { join } from 'node:path';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, type MenuItemConstructorOptions, shell } from 'electron';
 import { APP_NAME, REPO_URL } from '../shared/about';
-import type { AboutInfo, CmpOptions, ConflictAnswer, Op, SearchOptions, Settings, TextFile } from '../shared/types';
+import type { AboutInfo, CmpOptions, ConnectRequest, ConflictAnswer, Op, SearchOptions, Settings, TextFile } from '../shared/types';
 import type { UpdateAction } from '../shared/updates';
 import { compareFolders } from './compare';
 import { dirSize, explain, Job, list, makeDir, places, renamePath } from './fsops';
 import { installerName } from './installers';
+import { closeAll, connect, connected, disconnect, remoteDownload, remoteStat } from './remote';
+import { baseName, isRemotePath } from '../shared/paths';
 import { search } from './search';
 import { SettingsStore } from './settings';
 import { readTable } from './office';
@@ -126,6 +128,7 @@ function buildMenu(): void {
         { type: 'separator' },
         cmd('Pack into Zip…', 'pack', 'Alt+F5'),
         cmd('Find Files…', 'find', 'Alt+F7'),
+        cmd('Connect to Server…', 'connect', 'CmdOrCtrl+K'),
         ...(MAC ? [] : ([{ type: 'separator' }, cmd('Settings…', 'settings', 'Ctrl+,'), { type: 'separator' }, { role: 'quit' }] as MenuItemConstructorOptions[])),
       ],
     },
@@ -192,7 +195,7 @@ function registerIpc(settings: SettingsStore): void {
   ipcMain.handle('fs:newFile', (_e, path: string) => safe(() => writeFile(path, '', { flag: 'wx' })));
   ipcMain.handle('fs:rename', (_e, from: string, to: string) => safe(() => renamePath(from, to)));
   ipcMain.handle('fs:dirSize', (_e, path: string) => dirSize(path).then((r) => r.bytes, () => 0));
-  ipcMain.handle('fs:stat', (_e, path: string) => stat(path).then((s) => ({ path, size: s.size, mtime: s.mtimeMs, isDir: s.isDirectory() }), () => null));
+  ipcMain.handle('fs:stat', (_e, path: string) => isRemotePath(path) ? remoteStat(path).then((s) => (s ? { path, ...s } : null), () => null) : stat(path).then((s) => ({ path, size: s.size, mtime: s.mtimeMs, isDir: s.isDirectory() }), () => null));
   ipcMain.handle('fs:open', (_e, path: string) => shell.openPath(path));
   ipcMain.on('fs:reveal', (_e, path: string) => shell.showItemInFolder(path));
   ipcMain.on('fs:terminal', (_e, dir: string) => {
@@ -218,6 +221,18 @@ function registerIpc(settings: SettingsStore): void {
   ipcMain.handle('fs:pickSave', async (_e, start: string) => {
     const r = await dialog.showSaveDialog(win!, { defaultPath: start });
     return r.canceled ? null : (r.filePath ?? null);
+  });
+
+  // Servers. The keys of SFTP servers are remembered in the settings; passwords are not kept anywhere on disk.
+  const hosts = { get: (h: string) => settings.get().knownHosts[h], set: (h: string, f: string) => void settings.update({ knownHosts: { ...settings.get().knownHosts, [h]: f } }) };
+  ipcMain.handle('remote:connect', (_e, req: ConnectRequest) => connect(req, hosts));
+  ipcMain.on('remote:disconnect', (_e, root: string) => disconnect(root));
+  ipcMain.handle('remote:connected', () => connected());
+  ipcMain.handle('remote:fetch', async (_e, url: string) => {
+    const dir = await mkdtemp(join(app.getPath('temp'), 'nexacommander-view-'));
+    const local = join(dir, baseName(url));
+    await remoteDownload(url, local, () => {});
+    return local;
   });
 
   ipcMain.handle('report:save', async (_e, name: string, html: string) => {
@@ -338,4 +353,7 @@ void app.whenReady().then(() => {
   });
 });
 
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => {
+  closeAll();
+  app.quit();
+});

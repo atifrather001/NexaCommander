@@ -41,7 +41,11 @@
       "!node_modules/pdfjs-dist/legacy/{web,image_decoders}/**",
       "!node_modules/pdfjs-dist/legacy/build/*.{map,min.mjs}",
       "!node_modules/pdfjs-dist/legacy/build/pdf.{sandbox,renderer}*",
-      "!node_modules/@napi-rs/**"
+      "!node_modules/@napi-rs/**",
+      "!node_modules/cpu-features/**",
+      "!node_modules/ssh2/lib/protocol/crypto/build/**",
+      "!node_modules/ssh2/{test,examples}/**",
+      "!node_modules/nan/**"
     ],
     "extraResources": [
       {
@@ -92,10 +96,13 @@
       "license": "LICENSE",
       "artifactName": "${productName}-${version}-windows-x64-setup.${ext}"
     },
-    "afterSign": "scripts/after-sign.cjs"
+    "afterSign": "scripts/after-sign.cjs",
+    "npmRebuild": false
   },
   "dependencies": {
+    "basic-ftp": "^6.2.8",
     "pdfjs-dist": "^6.5.438",
+    "ssh2": "^2.0.0",
     "yauzl": "^3.4.0",
     "yazl": "^3.3.1"
   },
@@ -112,6 +119,7 @@
     "@types/node": "^26.6.12",
     "@types/react": "^18.3.33",
     "@types/react-dom": "^18.3.7",
+    "@types/ssh2": "^1.15.6",
     "@types/yauzl": "^3.4.0",
     "@types/yazl": "^3.3.1",
     "@vitejs/plugin-react": "^5.2.0",
@@ -119,6 +127,7 @@
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "ftp-srv": "^4.6.3",
     "lucide-react": "^1.96.0",
     "node-diff3": "^4.0.0",
     "playwright": "^1.66.1",

@@ -1,10 +1,10 @@
-import { ArrowUp, ChevronDown, File, FileArchive, FileCode, FileImage, FileText, Folder, FolderUp, HardDrive, Home, Link2, Network, RefreshCw, Star } from 'lucide-react';
+import { ArrowUp, ChevronDown, File, FileArchive, FileCode, FileImage, FileText, Folder, FolderUp, HardDrive, Home, Link2, Network, Plug, RefreshCw, Server, Star } from 'lucide-react';
 import { type KeyboardEvent, memo, useEffect, useMemo, useRef, useState } from 'react';
-import { baseName, fileKind, formatDate, formatSize, isZipName, maskMatcher, splitArchive } from '@shared/paths';
+import { baseName, fileKind, formatDate, formatSize, isRemotePath, isZipName, maskMatcher, splitArchive, splitRemote } from '@shared/paths';
 import type { Entry, Place } from '@shared/types';
 import { activate, run } from '../commands';
 import { VList, type VListHandle } from '../lib/VList';
-import { driveLabel, get, goHistory, goUp, isUp, loadDrives, navigate, other, refresh, resort, type Side, type SortKey, toast, useStore } from '../store';
+import { driveLabel, get, goHistory, goUp, isUp, loadDrives, navigate, other, refresh, resort, saveSettings, type Side, type SortKey, toast, useStore } from '../store';
 
 function Icon({ e }: { e: Entry }): JSX.Element {
   const p = { size: 15, strokeWidth: 1.8 };
@@ -20,6 +20,13 @@ function Icon({ e }: { e: Entry }): JSX.Element {
 
 /** Breadcrumbs: every folder on the way to the current one. */
 function crumbs(path: string): { label: string; path: string }[] {
+  const r = splitRemote(path);
+  if (r) {
+    const out = [{ label: `${r.user ? `${r.user}@` : ''}${r.host}`, path: `${r.root}/` }];
+    let acc = r.root;
+    for (const part of r.path.split('/').filter(Boolean)) out.push({ label: part, path: (acc = `${acc}/${part}`) });
+    return out;
+  }
   const a = splitArchive(path);
   const real = a ? a.zip : path;
   const win = /^[a-zA-Z]:/.test(real);
@@ -60,6 +67,7 @@ export function Panel({ side }: { side: Side }): JSX.Element {
   const active = useStore((s) => s.side === side);
   const fontSize = useStore((s) => s.settings.fontSize);
   const bookmarks = useStore((s) => s.settings.bookmarks);
+  const servers = useStore((s) => s.settings.servers ?? []);
   const drives = useStore((s) => s.drives);
   const label = driveLabel(p.path, drives);
   const list = useRef<VListHandle>(null);
@@ -338,6 +346,26 @@ export function Panel({ side }: { side: Side }): JSX.Element {
                 <Star size={14} /> <span>{baseName(b) || b}</span> <em>{b}</em>
               </button>
             ))}
+            <div className="popup-head">Servers</div>
+            {servers.map((sv) => (
+              <button
+                key={sv.url}
+                onClick={async () => {
+                  setPlaces(null);
+                  // Already signed in: go straight there. Otherwise ask for the password.
+                  const root = splitRemote(sv.url)?.root;
+                  if (root && (await window.api.connected()).includes(root)) void navigate(side, sv.url);
+                  else get().set({ dialog: { type: 'connect', side, url: sv.url } });
+                }}
+                onContextMenu={() => void saveSettings({ servers: servers.filter((x) => x.url !== sv.url) }).then(() => toast('Removed from the list.'))}
+                title="Right-click to remove from this list"
+              >
+                <Server size={14} /> <span>{sv.name}</span> <em>{sv.url}</em>
+              </button>
+            ))}
+            <button onClick={() => (setPlaces(null), get().set({ dialog: { type: 'connect', side } }))}>
+              <Plug size={14} /> <span>Connect to Server…</span> <em>SFTP or FTP</em>
+            </button>
             <div className="popup-head">Places</div>
             {places.map((pl) => (
               <button key={pl.path} onClick={() => (setPlaces(null), void navigate(side, pl.path))}>
@@ -365,7 +393,7 @@ export function Panel({ side }: { side: Side }): JSX.Element {
       />
       <div className="panel-foot">
         <span>{stats}</span>
-        <span>{p.archive ? 'Zip file (read-only)' : p.free !== undefined ? `${formatSize(p.free)} free` : ''}</span>
+        <span>{isRemotePath(p.path) ? 'On a server' : p.archive ? 'Zip file (read-only)' : p.free !== undefined ? `${formatSize(p.free)} free` : ''}</span>
       </div>
       {menu && cur && (
         <div className="popup ctx" style={{ left: Math.min(menu.x, window.innerWidth - 240), top: Math.min(menu.y, window.innerHeight - 330) }} onMouseDown={(e) => e.stopPropagation()}>

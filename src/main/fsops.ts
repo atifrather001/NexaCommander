@@ -6,7 +6,8 @@ import { homedir } from 'node:os';
 import { basename, dirname, extname, join, parse, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
-import { ARCHIVE_MARK, isZipName, parent as parentOf, splitArchive } from '../shared/paths';
+import { ARCHIVE_MARK, baseName as nameOf, isRemotePath, isZipName, join as joinAny, parent as parentOf, splitArchive, splitRemote } from '../shared/paths';
+import { remoteChildren, remoteDelete, remoteDownload, remoteList, remoteMeasure, remoteMkdir, remoteRemove, remoteRename, remoteRmdir, remoteStat, remoteUpload } from './remote';
 import type { ConflictAnswer, Entry, FileInfo, JobState, Listing, Op, Place } from '../shared/types';
 import { extractZip, listZip, measureZip, packZip } from './zip';
 
@@ -40,6 +41,7 @@ async function toEntry(dir: string, d: Dirent, hidden: Set<string> | null): Prom
 }
 
 export async function list(path: string, showHidden: boolean): Promise<Listing> {
+  if (isRemotePath(path)) return remoteList(path, showHidden);
   const a = splitArchive(path);
   try {
     if (a) return { path, parent: parentOf(path), entries: await listZip(a.zip, a.inner), archive: true };
@@ -251,7 +253,8 @@ export class Job {
       for (const op of this.ops) {
         this.signal.throwIfAborted();
         try {
-          if (op.type === 'copy' || op.type === 'move') await this.transfer(op.src, op.dest, op.type === 'move');
+          if ((op.type === 'copy' || op.type === 'move') && (isRemotePath(op.src) || isRemotePath(op.dest))) await this.transferRemote(op.src, op.dest, op.type === 'move');
+          else if (op.type === 'copy' || op.type === 'move') await this.transfer(op.src, op.dest, op.type === 'move');
           else if (op.type === 'pack') {
             this.state.current = basename(op.dest);
             try {
@@ -263,7 +266,8 @@ export class Job {
           } else {
             this.state.current = basename(op.src);
             this.emit();
-            if (op.type === 'trash') await this.host.trash(op.src);
+            if (isRemotePath(op.src)) await remoteRemove(op.src, this.signal);
+            else if (op.type === 'trash') await this.host.trash(op.src);
             else await rm(op.src, { recursive: true, force: true, maxRetries: 2 });
             this.state.doneFiles++;
           }
@@ -284,6 +288,12 @@ export class Job {
 
   private async count(src: string): Promise<void> {
     const a = splitArchive(src);
+    if (isRemotePath(src)) {
+      const r = await remoteMeasure(src, this.signal).catch(() => ({ files: 0, bytes: 0 }));
+      this.state.totalFiles += r.files;
+      this.state.totalBytes += r.bytes;
+      return this.emit();
+    }
     const n = a ? await measureZip(a.zip, a.inner).catch(() => ({ files: 0, bytes: 0 })) : await dirSize(src, this.signal);
     this.state.totalFiles += n.files;
     this.state.totalBytes += n.bytes;
@@ -292,13 +302,14 @@ export class Job {
 
   /** Decides where a file that would land on `dest` goes: `dest`, a new name beside it, or null to skip it. */
   private async place(src: FileInfo, dest: string): Promise<string | null> {
-    const there = await stat(dest).catch(() => null);
+    const remote = isRemotePath(dest);
+    const there = remote ? await remoteStat(dest) : await stat(dest).then((s) => ({ isDir: s.isDirectory(), size: s.size, mtime: s.mtimeMs }), () => null);
     if (!there) return dest;
-    if (there.isDirectory()) throw new Error(`A folder named "${basename(dest)}" is in the way.`);
+    if (there.isDir) throw new Error(`A folder named "${nameOf(dest)}" is in the way.`);
     let answer: ConflictAnswer | null = this.policy;
     if (!answer) {
       this.state.status = 'conflict';
-      this.state.conflict = { src, dest: { path: dest, size: there.size, mtime: there.mtimeMs } };
+      this.state.conflict = { src, dest: { path: dest, size: there.size, mtime: there.mtime } };
       this.emit(true);
       answer = await new Promise<ConflictAnswer>((ok) => (this.waiting = ok));
       this.waiting = null;
@@ -312,6 +323,14 @@ export class Job {
     }
     if (answer === 'overwriteAll') this.policy = answer = 'overwrite';
     if (answer === 'skipAll') this.policy = answer = 'skip';
+    if (answer === 'keepBoth' && remote) {
+      const dot = nameOf(dest).lastIndexOf('.');
+      const cut = dot > 0 ? dest.length - (nameOf(dest).length - dot) : dest.length;
+      for (let i = 2; ; i++) {
+        const p = `${dest.slice(0, cut)} (${i})${dest.slice(cut)}`;
+        if (!(await remoteStat(p))) return p;
+      }
+    }
     if (answer === 'keepBoth') return freeName(dest);
     return answer === 'overwrite' ? dest : null;
   }
@@ -383,6 +402,46 @@ export class Job {
     if (move) await unlink(src);
   }
 
+  /** Copies or moves between this computer and a server, in either direction. */
+  private async transferRemote(src: string, dest: string, move: boolean): Promise<void> {
+    this.signal.throwIfAborted();
+    const fromServer = isRemotePath(src);
+    const toServer = isRemotePath(dest);
+    if (splitArchive(src)) throw new Error('Copy the files out of the zip to this computer first, then to the server.');
+    if (fromServer && toServer) {
+      if (!move || splitRemote(src)?.root !== splitRemote(dest)?.root) throw new Error("Files can't go straight from one server folder to another. Copy them to this computer first.");
+      await remoteRename(src, dest);
+      this.state.doneFiles++;
+      return this.emit();
+    }
+    const info = fromServer ? await remoteStat(src) : await lstat(src).then((s) => ({ isDir: s.isDirectory(), size: s.size, mtime: s.mtimeMs }));
+    if (!info) throw new Error('That file or folder is not on the server.');
+    this.state.current = nameOf(src);
+    this.emit();
+    if (info.isDir) {
+      if (toServer) await remoteMkdir(dest, true);
+      else await mkdir(dest, { recursive: true });
+      for (const name of fromServer ? await remoteChildren(src) : await readdir(src)) {
+        const from = fromServer ? joinAny(src, name) : join(src, name);
+        try {
+          await this.transferRemote(from, toServer ? joinAny(dest, name) : join(dest, name), move);
+        } catch (err) {
+          if (this.signal.aborted) throw err;
+          this.fail(from, err);
+        }
+      }
+      // The emptied folder goes too; it stays when something in it was skipped.
+      if (move) await (fromServer ? remoteRmdir(src) : rmdir(src)).catch(() => {});
+      return;
+    }
+    const target = await this.place({ path: src, size: info.size, mtime: info.mtime }, dest);
+    this.state.doneFiles++;
+    if (!target) return this.bytes(info.size);
+    if (fromServer) await remoteDownload(src, target, this.bytes, this.signal);
+    else await remoteUpload(src, target, this.bytes, this.signal);
+    if (move) await (fromServer ? remoteDelete(src) : unlink(src));
+  }
+
   /** A rename is instant, but only works within one drive. */
   private async tryRename(src: string, dest: string): Promise<boolean> {
     try {
@@ -396,11 +455,13 @@ export class Job {
 }
 
 export async function makeDir(path: string): Promise<void> {
+  if (isRemotePath(path)) return remoteMkdir(path);
   if (existsSync(path)) throw Object.assign(new Error(), { code: 'EEXIST', path });
   await mkdir(path, { recursive: true });
 }
 
 export async function renamePath(from: string, to: string): Promise<void> {
+  if (isRemotePath(from)) return remoteRename(from, to);
   if (!samePath(from, to) && existsSync(to)) throw Object.assign(new Error(), { code: 'EEXIST', path: to });
   await mkdir(dirname(to), { recursive: true });
   await rename(from, to);

@@ -174,6 +174,8 @@ try {
   await type(join(L, 'unzipped.js'));
   await page.waitForFunction(() => !document.querySelector('.modal'));
   check('files copy out of a zip', existsSync(join(L, 'unzipped.js')) && readFileSync(join(L, 'unzipped.js'), 'utf8') === 'left\n');
+  // The copy window has just closed; give the panel a moment to have the keyboard again.
+  await page.waitForFunction(() => document.activeElement?.classList.contains('panel'));
   await key('Backspace');
   await page.waitForSelector('.panel[data-side="right"] .row[data-name="app.js"]', { state: 'detached' });
   await key('Backspace');
@@ -384,6 +386,58 @@ try {
   await page.waitForSelector('.session:visible .cm-mergeView');
   check('F9 compares the files under the two cursors', (await page.locator('.tab.active, .tab.on').first().innerText()).includes('data.csv') || (await page.locator('.session:visible .path-field input, .session:visible input').first().inputValue()).includes('notes.txt'));
   await key('Control+w');
+
+  // A folder on a server: an FTP server is started here for the test.
+  {
+    const { default: FtpSrv } = await import('ftp-srv');
+    const quiet = { info() {}, warn() {}, error() {}, debug() {}, trace() {}, fatal() {}, child() { return this; } };
+    const served = join(root, 'served');
+    mkdirSync(join(served, 'reports'), { recursive: true });
+    writeFileSync(join(served, 'reports', 'march.txt'), 'sales were up in March');
+    const ftp = new FtpSrv({ url: 'ftp://127.0.0.1:0', pasv_url: '127.0.0.1', anonymous: false, log: quiet });
+    ftp.on('login', ({ username, password }, ok, no) => (username === 'tester' && password === 'right' ? ok({ root: served }) : no(new Error('no'))));
+    await ftp.listen();
+    const port = ftp.server.address().port;
+    await row('left', 'notes.txt').click();
+    await key('Control+k');
+    await page.waitForSelector('.connect');
+    await page.getByLabel('Kind').selectOption('ftp');
+    await page.getByLabel('Server', { exact: true }).fill('127.0.0.1');
+    await page.getByLabel('Port').fill(String(port));
+    await page.getByLabel('User name', { exact: true }).fill('tester');
+    await page.getByLabel('Password', { exact: true }).fill('wrong');
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.waitForSelector('.connect [role="alert"]');
+    check('a wrong password is explained', /didn't accept the sign-in/.test(await page.locator('.connect [role="alert"]').innerText()));
+    await page.getByLabel('Password', { exact: true }).fill('right');
+    await shot('13-connect');
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.waitForSelector('.panel[data-side="left"] .row[data-name="reports"]');
+    check('a server opens in the panel', (await page.locator('.panel[data-side="left"] .panel-foot').innerText()).includes('On a server'));
+    await row('left', 'reports').dblclick();
+    await page.waitForSelector('.panel[data-side="left"] .row[data-name="march.txt"]');
+    await row('left', 'march.txt').click();
+    await shot('14-server-folder');
+    await key('F5');
+    await page.waitForSelector('.modal input');
+    await page.locator('.modal input').fill(R);
+    await key('Enter');
+    for (let i = 0; i < 100 && !(existsSync(join(R, 'march.txt')) && readFileSync(join(R, 'march.txt')).length); i++) await page.waitForTimeout(100);
+    await page.waitForFunction(() => !document.querySelector('.modal'));
+    check('F5 copies a file down from the server', readFileSync(join(R, 'march.txt'), 'utf8') === 'sales were up in March');
+    await key('F3');
+    await page.waitForSelector('.session:visible .cm-content');
+    check('F3 views a file on the server', (await page.locator('.session:visible .cm-content').innerText()).includes('sales were up'));
+    await key('Control+w');
+    const saved = JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8'));
+    console.log('     Saved servers:', JSON.stringify(saved.servers));
+    check('the server is kept in the list, without the password', saved.servers.length === 1 && saved.servers[0].url.startsWith(`ftp://tester@127.0.0.1:${port}`) && Object.keys(saved.servers[0]).join() === 'name,url' && !/password/i.test(readFileSync(join(userData, 'settings.json'), 'utf8')));
+    await page.locator('#cmdline').fill(`cd ${L}`);
+    await key('Enter');
+    await page.waitForSelector('.panel[data-side="left"] .row[data-name="notes.txt"]');
+    await page.locator('.panel[data-side="left"]').focus();
+    await ftp.close();
+  }
 
   if (process.platform === 'win32') {
     const drives = (await page.evaluate(() => window.api.places())).filter((p) => p.kind === 'drive');

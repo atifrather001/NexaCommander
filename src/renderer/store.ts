@@ -36,6 +36,7 @@ export type Dialog =
   | { type: 'confirm'; title: string; message: string; ok: string; danger?: boolean; onOk: () => void }
   | { type: 'message'; title: string; message: string; mono?: boolean }
   | { type: 'find'; dir: string }
+  | { type: 'connect'; side: Side; url?: string }
   | { type: 'choose'; title: string; options: { label: string; onPick: () => void }[] }
   | { type: 'bulkRename'; side: Side; dir: string; names: string[]; others: string[] }
   | { type: 'launcher' };

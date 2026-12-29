@@ -18,6 +18,8 @@ export const DEFAULTS: Settings = {
   leftPath: homedir(),
   rightPath: homedir(),
   recent: [],
+  servers: [],
+  knownHosts: {},
 };
 
 export class SettingsStore {

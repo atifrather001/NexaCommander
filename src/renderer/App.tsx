@@ -34,6 +34,7 @@ function keyCommand(e: KeyboardEvent): string | null {
   if (k === 't') return 'launcher';
   if (k === 'q' && e.ctrlKey) return 'quick';
   if (k === 'm') return 'bulkRename';
+  if (k === 'k') return 'connect';
   if ((k === 'h' && e.ctrlKey && window.api.platform !== 'darwin') || (k === '.' && e.metaKey && e.shiftKey)) return 'hidden';
   return null;
 }

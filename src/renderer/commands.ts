@@ -1,5 +1,5 @@
 // Everything the function keys, menus and buttons do.
-import { baseName, fileKind, isArchivePath, isZipName, join, parent as parentOf } from '@shared/paths';
+import { baseName, fileKind, isArchivePath, isRemotePath, isZipName, join, parent as parentOf } from '@shared/paths';
 import type { Entry, Op, SessionKind } from '@shared/types';
 import { closeTab, get, goUp, isUp, navigate, openTab, other, refresh, refreshBoth, saveSettings, targets, toast, type Side } from './store';
 
@@ -39,6 +39,19 @@ function needRealFolder(side: Side, what: string): boolean {
   return false;
 }
 
+/** For things that only work on this computer's own folders. */
+function needLocal(side: Side, what: string): boolean {
+  if (!isRemotePath(get().panels[side].path)) return true;
+  toast(`This panel shows a folder on a server, where you can't ${what}. Copy the files to this computer first (F5).`);
+  return false;
+}
+
+/** Brings a file down from a server and shows it. */
+function viewRemote(e: Entry): void {
+  toast(`Getting ${e.name} from the server…`);
+  api.fetchRemote(e.path).then((local) => openTab('view', local), (err: Error) => toast(`It couldn't be opened: ${err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`));
+}
+
 function transfer(move: boolean): void {
   const s = get();
   const from = s.side;
@@ -75,7 +88,8 @@ function remove(permanent: boolean): void {
   const side = s.side;
   const items = targets(side);
   if (!items.length || !needRealFolder(side, 'delete files')) return;
-  const trash = s.settings.useTrash && !permanent;
+  // A server has no Trash: what is deleted there is gone.
+  const trash = s.settings.useTrash && !permanent && !isRemotePath(s.panels[side].path);
   const go = (): void => void runJob(`Deleting ${describe(items)}`, items.map((e) => ({ type: trash ? 'trash' : 'delete', src: e.path })));
   const bin = api.platform === 'win32' ? 'Recycle Bin' : 'Trash';
   if (!s.settings.confirmDelete && trash) return go();
@@ -94,7 +108,7 @@ function remove(permanent: boolean): void {
 function create(kind: 'folder' | 'file'): void {
   const s = get();
   const side = s.side;
-  if (!needRealFolder(side, `make a ${kind}`)) return;
+  if (!needRealFolder(side, `make a ${kind}`) || (kind === 'file' && !needLocal(side, 'make a new file'))) return;
   s.set({
     dialog: {
       type: 'prompt',
@@ -156,7 +170,7 @@ function pack(): void {
   const s = get();
   const side = s.side;
   const items = targets(side);
-  if (!items.length || !needRealFolder(side, 'pack files') || !needRealFolder(other(side), 'make a zip')) return;
+  if (!items.length || !needRealFolder(side, 'pack files') || !needRealFolder(other(side), 'make a zip') || !needLocal(side, 'pack files') || !needLocal(other(side), 'make a zip')) return;
   const name = `${items.length === 1 ? items[0]!.name.replace(/\.[^.]+$/, '') : baseName(s.panels[side].path) || 'Archive'}.zip`;
   s.set({
     dialog: {
@@ -182,6 +196,7 @@ export function activate(side: Side, e: Entry): void {
   if (e.isDir) return void navigate(side, e.path);
   if (!p.archive && isZipName(e.name)) return void navigate(side, `${e.path}::`);
   if (p.archive) return toast('Copy the file out of the zip (F5) to open it.');
+  if (isRemotePath(p.path)) return viewRemote(e);
   void api.openPath(e.path).then((err) => err && toast(`It couldn't be opened: ${err}`));
 }
 
@@ -192,6 +207,7 @@ function viewOrEdit(kind: 'view' | 'edit'): void {
   if (!e || isUp(e)) return;
   if (e.isDir) return void navigate(s.side, e.path);
   if (p.archive) return toast('Copy the file out of the zip (F5) to open it.');
+  if (isRemotePath(p.path)) return kind === 'view' ? viewRemote(e) : toast('Files on a server open for viewing only (F3). To change one, copy it to this computer, edit it, and copy it back.');
   openTab(kind, e.path);
 }
 
@@ -200,6 +216,7 @@ function compare(): void {
   const s = get();
   const { left, right } = s.panels;
   if (left.archive || right.archive) return toast("Zip files can't be compared directly. Copy the files out first.");
+  if (isRemotePath(left.path) || isRemotePath(right.path)) return toast("Folders on a server can't be compared directly yet. Copy them to this computer first (F5), then compare.");
   const here = targets(s.side);
   const there = targets(other(s.side));
   const cur = s.panels[s.side].entries[s.panels[s.side].cursor];
@@ -293,11 +310,15 @@ export function run(command: string): void {
     case 'quick':
       return s.set({ quick: !s.quick });
     case 'find':
+      if (!needLocal(s.side, 'search')) return;
       return s.set({ dialog: { type: 'find', dir: s.panels[s.side].path } });
+    case 'connect':
+      return s.set({ dialog: { type: 'connect', side: s.side } });
     case 'compare':
       return compare();
     case 'sync':
       if (s.panels.left.archive || s.panels.right.archive) return toast("Zip files can't be synced.");
+      if (isRemotePath(s.panels.left.path) || isRemotePath(s.panels.right.path)) return toast("Folders on a server can't be synced directly yet.");
       return openTab('folder', s.panels.left.path, s.panels.right.path);
     case 'refresh':
       return void refreshBoth();
@@ -311,7 +332,7 @@ export function run(command: string): void {
     case 'mirror':
       return void navigate(other(s.side), s.panels[s.side].path);
     case 'terminal':
-      if (isArchivePath(s.panels[s.side].path)) return;
+      if (isArchivePath(s.panels[s.side].path) || !needLocal(s.side, 'open a terminal')) return;
       return api.openTerminal(s.panels[s.side].path);
     case 'bookmark': {
       const path = s.panels[s.side].path;
@@ -339,6 +360,7 @@ export async function runCommandLine(text: string): Promise<void> {
     return;
   }
   if (isArchivePath(cwd)) return toast("Commands can't run inside a zip file.");
+  if (isRemotePath(cwd)) return toast("Commands run on this computer, so they can't run in a folder on a server.");
   s.set({ dialog: { type: 'message', title: line, message: 'Running…', mono: true } });
   const r = await api.run(line, cwd);
   if (get().dialog?.type === 'message') get().set({ dialog: { type: 'message', title: line, message: r.output.trimEnd() || (r.code ? `The command failed (exit code ${r.code}).` : 'Done. The command printed nothing.'), mono: true } });

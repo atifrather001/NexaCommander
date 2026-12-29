@@ -4,6 +4,7 @@ import { baseName, formatDate, formatSize, parent as parentOf } from '@shared/pa
 import type { ConflictAnswer, Entry, JobState, SessionKind } from '@shared/types';
 import { get, KIND_LABEL, navigate, openTab, useStore } from '../store';
 import { BulkRename } from './BulkRename';
+import { Connect } from './Connect';
 
 export function Modal({ title, children, onClose, wide }: { title: string; children: ReactNode; onClose?: () => void; wide?: boolean }): JSX.Element {
   const box = useRef<HTMLDivElement>(null);
@@ -329,6 +330,8 @@ export function Dialogs(): JSX.Element | null {
           </div>
         </Modal>
       );
+    case 'connect':
+      return <Connect side={d.side} url={d.url} key={d.url ?? ''} />;
     case 'find':
       return <Find dir={d.dir} />;
     case 'bulkRename':

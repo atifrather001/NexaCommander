@@ -60,7 +60,30 @@ export interface Settings {
   leftPath: string;
   rightPath: string;
   recent: RecentSession[];
+  servers: SavedServer[];
+  /** The key each SFTP server showed the first time, to notice if it ever changes. */
+  knownHosts: Record<string, string>;
 }
+
+export interface SavedServer {
+  name: string;
+  /** Where it opens, such as "sftp://me@example.com/home/me". Never holds a password. */
+  url: string;
+}
+
+export interface ConnectRequest {
+  scheme: 'sftp' | 'ftp' | 'ftps';
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  /** The server key the person has agreed to trust, as shown to them. */
+  trust?: string;
+  /** Set when the person chose to accept a key that differs from the one remembered. */
+  replaceKey?: boolean;
+}
+
+export type ConnectResult = { ok: true; root: string; home: string } | { ok: false; error: string } | { ok: false; hostKey: { fingerprint: string; changed: boolean } };
 
 export interface RecentSession {
   kind: SessionKind;
@@ -212,6 +235,12 @@ export interface Api {
   readFile(path: string): Promise<Uint8Array>;
   readTable(path: string): Promise<TableFile>;
   nextDiff(a: string, b: string, from: number, back: boolean): Promise<number>;
+  // servers
+  connect(req: ConnectRequest): Promise<ConnectResult>;
+  disconnect(root: string): void;
+  connected(): Promise<string[]>;
+  /** Brings a file from a server to a temporary folder here, for viewing; gives the local path. */
+  fetchRemote(url: string): Promise<string>;
   /** Asks where to save the report; gives the path it was saved to, or null when cancelled. */
   saveReport(name: string, html: string): Promise<string | null>;
   /** Opens the print window for the report; gives a reason when it wasn't printed. */

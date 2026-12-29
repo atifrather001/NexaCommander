@@ -368,3 +368,31 @@ export async function runCommandLine(text: string): Promise<void> {
 }
 
 export { parentOf };
+
+// ---- "Compare with NexaCommander" from File Explorer or Finder ----
+let waiting: { path: string; isDir: boolean } | null = null;
+
+/** One path is remembered as the left side; the next one, or a second in the same batch, is compared with it. */
+export async function shellCompare(paths: string[]): Promise<void> {
+  for (const path of paths) {
+    const info = await api.stat(path);
+    if (!info) {
+      toast(`"${baseName(path)}" couldn't be found.`);
+      continue;
+    }
+    const item = { path, isDir: info.isDir };
+    if (!waiting) {
+      waiting = item;
+      continue;
+    }
+    if (waiting.path === item.path) continue;
+    const left = waiting;
+    waiting = null;
+    if (left.isDir !== item.isDir) {
+      toast("A file can't be compared with a folder. Pick two files, or two folders.");
+      waiting = item;
+    } else if (item.isDir) openTab('folder', left.path, item.path);
+    else await compareFiles(left.path, item.path);
+  }
+  if (waiting) toast(`Left side: ${baseName(waiting.path)}. Now right-click the other ${waiting.isDir ? 'folder' : 'file'} and choose Compare with NexaCommander.`);
+}

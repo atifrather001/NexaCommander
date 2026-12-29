@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { createWriteStream } from 'node:fs';
 import yazl from 'yazl';
+import { spawn } from 'node:child_process';
+import electronPath from 'electron';
 
 const shots = process.env.SHOTS;
 const root = mkdtempSync(join(tmpdir(), 'nexacommander-'));
@@ -386,6 +388,19 @@ try {
   await page.waitForSelector('.session:visible .cm-mergeView');
   check('F9 compares the files under the two cursors', (await page.locator('.tab.active, .tab.on').first().innerText()).includes('data.csv') || (await page.locator('.session:visible .path-field input, .session:visible input').first().inputValue()).includes('notes.txt'));
   await key('Control+w');
+
+  // "Compare with NexaCommander" from the system's right-click menu: a second start with --compare hands
+  // its path to the running app. One path is remembered; the second starts the comparison.
+  {
+    const again = (path) => new Promise((done) => spawn(electronPath, ['.', ...(process.platform === 'linux' ? ['--no-sandbox', '--disable-gpu'] : []), '--compare', path], { env: { ...process.env, NEXA_USER_DATA: userData }, stdio: 'ignore' }).on('exit', done));
+    await again(join(root, 'office/a.docx'));
+    await page.waitForFunction(() => /Left side: a\.docx/.test(document.querySelector('.toast')?.textContent ?? ''));
+    check('a right-click compare remembers the first file', true);
+    await again(join(root, 'office/b.docx'));
+    await page.waitForSelector('.session:visible .cm-mergeView');
+    check('and compares it with the second', (await page.locator('.cm-merge-b .cm-content').innerText()).includes('Tuesday'));
+    await key('Control+w');
+  }
 
   // A folder on a server: an FTP server is started here for the test.
   {

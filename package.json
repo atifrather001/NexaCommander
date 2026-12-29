@@ -1,7 +1,7 @@
 {
   "name": "nexacommander",
   "productName": "NexaCommander",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "A two-panel file manager with folder, text, table, picture and hex comparison, three-way merge and folder sync. An App by NexaSecure Cloud and AI.",
   "main": "out/main/index.js",
   "license": "MIT",
@@ -71,7 +71,20 @@
       "hardenedRuntime": false,
       "identity": "-",
       "icon": "resources/icon.png",
-      "artifactName": "${productName}-${version}-mac-${arch}.${ext}"
+      "artifactName": "${productName}-${version}-mac-${arch}.${ext}",
+      "extendInfo": {
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "File or folder to compare",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "public.data",
+              "public.folder"
+            ]
+          }
+        ]
+      }
     },
     "dmg": {
       "title": "NexaCommander ${version}"
@@ -94,7 +107,8 @@
       "createDesktopShortcut": true,
       "shortcutName": "NexaCommander",
       "license": "LICENSE",
-      "artifactName": "${productName}-${version}-windows-x64-setup.${ext}"
+      "artifactName": "${productName}-${version}-windows-x64-setup.${ext}",
+      "include": "resources/installer.nsh"
     },
     "afterSign": "scripts/after-sign.cjs",
     "npmRebuild": false

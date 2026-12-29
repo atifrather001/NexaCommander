@@ -2,7 +2,7 @@ import { exec, spawn } from 'node:child_process';
 import { type FSWatcher, watch } from 'node:fs';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { arch, homedir, release, type as osType } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, type MenuItemConstructorOptions, shell } from 'electron';
 import { APP_NAME, REPO_URL } from '../shared/about';
 import type { AboutInfo, CmpOptions, ConnectRequest, ConflictAnswer, Op, SearchOptions, Settings, TextFile } from '../shared/types';
@@ -10,6 +10,7 @@ import type { UpdateAction } from '../shared/updates';
 import { compareFolders } from './compare';
 import { dirSize, explain, Job, list, makeDir, places, renamePath } from './fsops';
 import { installerName } from './installers';
+import { quickActionInstalled, setQuickAction } from './quickaction';
 import { closeAll, connect, connected, disconnect, remoteDownload, remoteStat } from './remote';
 import { baseName, isRemotePath } from '../shared/paths';
 import { search } from './search';
@@ -29,7 +30,34 @@ const send = (channel: string, ...args: unknown[]): void => {
 };
 
 if (!app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', () => {
+// ---- "Compare with NexaCommander" from File Explorer or Finder ----
+// Each right-click starts the app with one path (Windows starts it once per selected file), and Finder hands
+// files over one by one. They are gathered for a moment and passed to the window together.
+const asked: string[] = [];
+let askTimer: ReturnType<typeof setTimeout> | null = null;
+let windowReady = false;
+function flushAsked(): void {
+  if (!windowReady || !asked.length) return;
+  send('shell:compare', asked.splice(0));
+}
+function askCompare(paths: string[]): void {
+  for (const p of paths) if (p && !asked.includes(p)) asked.push(p);
+  if (askTimer) clearTimeout(askTimer);
+  askTimer = setTimeout(flushAsked, 700);
+}
+/** The paths after "--compare" on a command line. */
+export function compareArgs(argv: string[]): string[] {
+  const i = argv.indexOf('--compare');
+  // When run from the source folder the app's own folder is on the command line too; that isn't a request.
+  return i < 0 ? [] : argv.slice(i + 1).filter((a) => !a.startsWith('--') && (app.isPackaged || resolve(a) !== resolve(app.getAppPath())));
+}
+askCompare(compareArgs(process.argv));
+app.on('open-file', (e, path) => {
+  e.preventDefault();
+  askCompare([path]);
+});
+app.on('second-instance', (_e, argv) => {
+  askCompare(compareArgs(argv));
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.focus();
@@ -50,6 +78,7 @@ const updater = createUpdater({
 });
 
 function createWindow(settings: SettingsStore): void {
+  windowReady = false;
   win = new BrowserWindow({
     width: 1400,
     height: 880,
@@ -233,6 +262,16 @@ function registerIpc(settings: SettingsStore): void {
     const local = join(dir, baseName(url));
     await remoteDownload(url, local, () => {});
     return local;
+  });
+
+  // macOS: the Finder right-click entry is added or removed from Settings.
+  const appBundle = (): string => app.getPath('exe').replace(/\/Contents\/MacOS\/[^/]+$/, '');
+  ipcMain.handle('shell:quickActionState', () => (MAC ? quickActionInstalled() : null));
+  ipcMain.handle('shell:setQuickAction', (_e, on: boolean) => safe(() => setQuickAction(on, appBundle())));
+  // The window says when it can take compare requests; any that came in while it was starting follow at once.
+  ipcMain.on('shell:ready', () => {
+    windowReady = true;
+    flushAsked();
   });
 
   ipcMain.handle('report:save', async (_e, name: string, html: string) => {

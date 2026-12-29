@@ -1,6 +1,6 @@
 import { Info, Plus, Settings as Gear, X } from 'lucide-react';
 import { useEffect } from 'react';
-import { run } from './commands';
+import { run, shellCompare } from './commands';
 import { FileView } from './compare/FileView';
 import { FolderCompare } from './compare/FolderCompare';
 import { HexCompare } from './compare/HexCompare';
@@ -77,9 +77,11 @@ export function App(): JSX.Element | null {
         if (!(await navigate(side, path || home))) await navigate(side, home);
       }
       get().set({ ready: true });
+      window.api.shellReady();
       void loadDrives();
     })();
     const offMenu = window.api.onMenu(run);
+    const offShell = window.api.onShellCompare((paths) => void shellCompare(paths));
     const offJob = window.api.onJob((job) => {
       const s = get();
       const rest = s.jobs.filter((j) => j.id !== job.id);
@@ -102,6 +104,7 @@ export function App(): JSX.Element | null {
     window.addEventListener('keydown', onKey);
     return () => {
       offMenu();
+      offShell();
       offJob();
       window.removeEventListener('keydown', onKey);
     };

@@ -261,6 +261,12 @@ export interface Api {
   quit(): void;
   setDirty(dirty: boolean): void;
   onMenu(cb: (command: string) => void): () => void;
+  /** Files or folders sent from File Explorer's or Finder's right-click menu. */
+  onShellCompare(cb: (paths: string[]) => void): () => void;
+  shellReady(): void;
+  /** macOS: whether the Finder right-click entry is installed. Null where it doesn't apply. */
+  quickActionState(): Promise<boolean | null>;
+  setQuickAction(on: boolean): Promise<string>;
   updateState(): Promise<UpdateState>;
   updateAct(action: UpdateAction): void;
   onUpdateState(cb: (s: UpdateState) => void): () => void;

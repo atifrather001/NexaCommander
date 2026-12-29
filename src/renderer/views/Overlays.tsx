@@ -97,6 +97,33 @@ function About(): JSX.Element {
   );
 }
 
+/** Where "Compare with NexaCommander" lives in the system's own right-click menu, and the switch for it on a Mac. */
+function ShellMenu(): JSX.Element {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [note, setNote] = useState('');
+  useEffect(() => void window.api.quickActionState().then(setOn), []);
+  if (window.api.platform === 'win32') return <p className="note">In File Explorer, right-click a file or folder and choose Compare with NexaCommander. On Windows 11 it is under Show more options. Pick two items at once, or one and then the other.</p>;
+  if (window.api.platform !== 'darwin') return <p className="note">Start the app with --compare and two paths to compare them.</p>;
+  return (
+    <>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={!!on}
+          onChange={async (e) => {
+            const want = e.target.checked;
+            const err = await window.api.setQuickAction(want);
+            setNote(err ? `That didn't work: ${err}` : want ? 'Added. In Finder, right-click files or folders, then Quick Actions.' : 'Removed.');
+            setOn(await window.api.quickActionState());
+          }}
+        />{' '}
+        Show Compare with NexaCommander in Finder
+      </label>
+      <p className="note">{note || 'Adds a Quick Action for files and folders. Open With, then NexaCommander, works too.'}</p>
+    </>
+  );
+}
+
 function SettingsView(): JSX.Element {
   const s = useStore((st) => st.settings);
   const save = (patch: Partial<Settings>, reload = false): void => void saveSettings(patch).then(() => void (reload && refreshBoth()));
@@ -163,6 +190,8 @@ function SettingsView(): JSX.Element {
           <input value={s.excludes} spellCheck={false} onChange={(e) => save({ excludes: e.target.value })} />
         </label>
         {check('wordWrap', 'Wrap long lines in text views')}
+        <h3>Right-click menu</h3>
+        <ShellMenu />
         <h3>Updates</h3>
         <UpdateControl />
         <div className="buttons">
@@ -215,6 +244,9 @@ const HELP: [string, [string, string][]][] = [
       ['Shift+Delete', 'Delete for good'],
       ['Alt+F5', 'Pack into a zip file'],
       ['Alt+F7', 'Find files'],
+      ['Shift+F2', 'Rename all selected files by one rule'],
+      ['Ctrl+Q', 'Quick preview of the file under the cursor, in the other panel'],
+      [`${window.api.platform === 'darwin' ? '⌘' : 'Ctrl'}+K`, 'Connect to an SFTP or FTP server'],
     ],
   ],
   [

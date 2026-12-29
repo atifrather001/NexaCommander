@@ -5,10 +5,17 @@
   "description": "A two-panel file manager with folder, text, table, picture and hex comparison, three-way merge and folder sync. An App by NexaSecure Cloud and AI.",
   "main": "out/main/index.js",
   "license": "MIT",
-  "author": { "name": "NexaSecure Cloud and AI" },
+  "author": {
+    "name": "NexaSecure Cloud and AI"
+  },
   "homepage": "https://github.com/atifrather001/NexaCommander",
-  "repository": { "type": "git", "url": "https://github.com/atifrather001/NexaCommander.git" },
-  "bugs": { "url": "https://github.com/atifrather001/NexaCommander/issues" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/atifrather001/NexaCommander.git"
+  },
+  "bugs": {
+    "url": "https://github.com/atifrather001/NexaCommander/issues"
+  },
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
@@ -23,15 +30,38 @@
     "appId": "com.nexasecure.nexacommander",
     "productName": "NexaCommander",
     "copyright": "Copyright © 2026 NexaSecure Cloud and AI Inc.",
-    "directories": { "output": "release", "buildResources": "resources" },
-    "files": ["out/**", "package.json"],
+    "directories": {
+      "output": "release",
+      "buildResources": "resources"
+    },
+    "files": [
+      "out/**",
+      "package.json",
+      "!node_modules/pdfjs-dist/{web,types,image_decoders,build,wasm,iccs}/**",
+      "!node_modules/pdfjs-dist/legacy/{web,image_decoders}/**",
+      "!node_modules/pdfjs-dist/legacy/build/*.{map,min.mjs}",
+      "!node_modules/pdfjs-dist/legacy/build/pdf.{sandbox,renderer}*",
+      "!node_modules/@napi-rs/**"
+    ],
     "extraResources": [
-      { "from": "resources/icon.png", "to": "icon.png" },
-      { "from": "LICENSE", "to": "LICENSE.txt" }
+      {
+        "from": "resources/icon.png",
+        "to": "icon.png"
+      },
+      {
+        "from": "LICENSE",
+        "to": "LICENSE.txt"
+      }
     ],
     "mac": {
       "target": [
-        { "target": "dmg", "arch": ["arm64", "x64"] }
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
       ],
       "category": "public.app-category.utilities",
       "hardenedRuntime": false,
@@ -39,9 +69,18 @@
       "icon": "resources/icon.png",
       "artifactName": "${productName}-${version}-mac-${arch}.${ext}"
     },
-    "dmg": { "title": "NexaCommander ${version}" },
+    "dmg": {
+      "title": "NexaCommander ${version}"
+    },
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "resources/icon.png"
     },
     "nsis": {
@@ -56,6 +95,7 @@
     "afterSign": "scripts/after-sign.cjs"
   },
   "dependencies": {
+    "pdfjs-dist": "^6.5.438",
     "yauzl": "^3.4.0",
     "yazl": "^3.3.1"
   },

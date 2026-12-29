@@ -10,6 +10,7 @@ export function splitArchive(p: string): { zip: string; inner: string } | null {
 export const isArchivePath = (p: string): boolean => p.includes(ARCHIVE_MARK);
 export const isExcelName = (name: string): boolean => /\.(xlsx|xlsm)$/i.test(name);
 export const isWordName = (name: string): boolean => /\.docx$/i.test(name);
+export const isPdfName = (name: string): boolean => /\.pdf$/i.test(name);
 export const isZipName = (name: string): boolean => /\.(zip|jar|war|epub|vsix|nupkg)$/i.test(name);
 
 const isWin = (p: string): boolean => /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith('\\\\');
@@ -86,7 +87,7 @@ export function formatDate(ms: number): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-const TEXT = 'txt md markdown log ini cfg conf json jsonc yaml yml xml html htm css scss less js jsx mjs cjs ts tsx py rb php java kt c h cpp hpp cc cs go rs swift sh bash zsh ps1 psm1 bat cmd sql toml gradle properties env gitignore dockerfile tf tfvars vue svelte lua pl r m mm tex srt vtt svg plist reg patch diff docx';
+const TEXT = 'txt md markdown log ini cfg conf json jsonc yaml yml xml html htm css scss less js jsx mjs cjs ts tsx py rb php java kt c h cpp hpp cc cs go rs swift sh bash zsh ps1 psm1 bat cmd sql toml gradle properties env gitignore dockerfile tf tfvars vue svelte lua pl r m mm tex srt vtt svg plist reg patch diff docx pdf';
 const IMAGE = 'png jpg jpeg gif bmp webp ico avif';
 const TABLE = 'csv tsv tab xlsx xlsm';
 const set = (s: string): Set<string> => new Set(s.split(' '));

@@ -73,7 +73,24 @@ const xlsx = (file, price) => {
   });
 };
 const docx = (file, lines) => zipFile(file, { 'word/document.xml': `<w:document><w:body>${lines.map((l) => `<w:p><w:r><w:t>${l}</w:t></w:r></w:p>`).join('')}</w:body></w:document>` });
+// A real one-page PDF, written by hand.
+const pdf = (file, lines) => {
+  const objects = [null, '<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [4 0 R] /Count 1 >>', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>'];
+  const stream = `BT /F1 12 Tf 72 720 Td 16 TL ${lines.map((l) => `(${l}) Tj T*`).join(' ')} ET`;
+  objects.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+  let out = '%PDF-1.4\n';
+  const at = [];
+  for (let n = 1; n < objects.length; n++) {
+    at.push(out.length);
+    out += `${n} 0 obj\n${objects[n]}\nendobj\n`;
+  }
+  const xref = out.length;
+  out += `xref\n0 ${objects.length}\n0000000000 65535 f \n${at.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  writeFileSync(file, out, 'latin1');
+};
 await xlsx(join(root, 'office/a.xlsx'), '5');
+pdf(join(root, 'office/a.pdf'), ['Invoice 42', 'Total: 100']);
+pdf(join(root, 'office/b.pdf'), ['Invoice 42', 'Total: 120']);
 await xlsx(join(root, 'office/b.xlsx'), '6');
 await docx(join(root, 'office/a.docx'), ['Dear Ann,', 'The meeting is on Monday.', 'Regards']);
 await docx(join(root, 'office/b.docx'), ['Dear Ann,', 'The meeting is on Tuesday.', 'Regards']);
@@ -263,6 +280,16 @@ try {
   await page.waitForSelector('.cm-mergeView');
   await page.waitForFunction(() => /1 difference/.test(document.querySelector('.session:not([style*="none"]) footer.status')?.textContent ?? ''));
   check('Word documents compare as text', /Word document, text only/.test(await footer()) && (await page.locator('.cm-merge-b .cm-content').innerText()).includes('Tuesday'), await footer());
+  await key('Control+w');
+  await openSession('Text Compare', [join(root, 'office/a.pdf'), join(root, 'office/b.pdf')]);
+  await page.waitForSelector('.cm-mergeView');
+  await page.waitForFunction(() => /1 difference/.test(document.querySelector('.session:not([style*="none"]) footer.status')?.textContent ?? ''));
+  check('PDF files compare as text', /PDF document, text only/.test(await footer()) && (await page.locator('.cm-merge-b .cm-content').innerText()).includes('Total: 120'), await footer());
+  await key('Control+w');
+  await openSession('Text Compare', [join(root, 'office/a.docx'), join(root, 'office/b.docx')]);
+  await page.waitForSelector('.cm-mergeView');
+  await page.waitForFunction(() => /1 difference/.test(document.querySelector('.session:not([style*="none"]) footer.status')?.textContent ?? ''));
+
   // A report of this comparison, saved as a web page (the save window is answered for the test).
   const reportFile = join(root, 'report.html');
   await app.evaluate(({ dialog }, file) => (dialog.showSaveDialog = async () => ({ canceled: false, filePath: file })), reportFile);

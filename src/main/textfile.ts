@@ -1,8 +1,11 @@
 // Opens text files in whatever encoding they use and saves them back the same way.
 import { open, readFile, stat, writeFile } from 'node:fs/promises';
-import { isWordName } from '../shared/paths';
+import { isPdfName, isWordName } from '../shared/paths';
 import type { TextFile } from '../shared/types';
 import { readDocx } from './office';
+import { readPdf } from './pdf';
+
+const MAX_PDF = 200 * 1024 * 1024;
 
 const MAX_TEXT = 64 * 1024 * 1024;
 
@@ -61,6 +64,10 @@ export async function readText(path: string): Promise<TextFile> {
     // A Word file that can't be read as one (damaged, or not really a .docx) falls through and shows as binary.
     const text = await readDocx(path).catch(() => null);
     if (text !== null) return { ...base, text, encoding: 'utf8', eol: '\n', binary: false, converted: 'Word document' };
+  }
+  if (isPdfName(path) && s.size <= MAX_PDF) {
+    const text = await readPdf(path).catch(() => null);
+    if (text !== null) return { ...base, text, encoding: 'utf8', eol: '\n', binary: false, converted: 'PDF document' };
   }
   if (s.size > MAX_TEXT) return { ...base, text: '', encoding: 'utf8', eol: '\n', binary: true, tooBig: true };
   return { ...base, ...decode(await readFile(path)) };

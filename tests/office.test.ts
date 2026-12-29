@@ -6,7 +6,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { parseWindowsDrives } from '../src/main/fsops';
 import { columnIndex, excelDate, readDocx, readTable, readXlsx, unescapeXml } from '../src/main/office';
 import { readText } from '../src/main/textfile';
-import { makeDocx, makeXlsx } from './office-files';
+import { pageLines, readPdf } from '../src/main/pdf';
+import { makeDocx, makePdf, makeXlsx } from './office-files';
 
 const dir = mkdtempSync(join(tmpdir(), 'nexacommander-office-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -60,6 +61,26 @@ describe('Word documents', () => {
     const fake = join(dir, 'fake.docx');
     writeFileSync(fake, Buffer.from([0x50, 0x4b, 0, 0, 1, 2, 3]));
     expect((await readText(fake)).binary).toBe(true);
+  });
+});
+
+describe('PDF files', () => {
+  it('reads the text of every page', async () => {
+    const file = join(dir, 'two.pdf');
+    writeFileSync(file, makePdf([['Invoice 42', 'Total: 100 (paid)'], ['Second page']]));
+    expect(await readPdf(file)).toBe('----- Page 1 of 2 -----\nInvoice 42\nTotal: 100 (paid)\n\n----- Page 2 of 2 -----\nSecond page\n');
+    expect(await readText(file)).toMatchObject({ converted: 'PDF document', binary: false });
+  });
+
+  it('treats a file that only has the name as binary', async () => {
+    const fake = join(dir, 'fake.pdf');
+    writeFileSync(fake, Buffer.from([0x25, 0x50, 0x44, 0x46, 0, 1, 2, 3]));
+    expect((await readText(fake)).binary).toBe(true);
+  });
+
+  it('puts pieces of text into lines, with spaces and column gaps', () => {
+    const at = (str: string, x: number, y: number, width: number): object => ({ str, width, transform: [10, 0, 0, 10, x, y] });
+    expect(pageLines([at('world', 132, 700, 25), at('Hello', 100, 700.5, 28), at('below', 100, 680, 26), at('col2', 300, 680, 20), at('lo', 128, 660, 10), at('Hel', 110, 660, 18), at(' ', 0, 0, 3)])).toEqual(['Hello world', 'below\tcol2', 'Hello']);
   });
 });
 

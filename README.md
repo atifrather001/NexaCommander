@@ -4,9 +4,12 @@
 
 **An App by NexaSecure Cloud and AI** · free and open source for Windows 11 and macOS (Apple silicon and Intel)
 
-A two-panel, keyboard-driven file manager in the spirit of Norton Commander, with the comparison tools you would
-otherwise open a separate program for: folder compare and sync, text compare, three-way merge, table, picture and
-hex compare.
+NexaCommander is a free dual-pane file manager for Mac and Windows with a file comparison tool built in. Browse two
+folders side by side in the style of Norton Commander, then compare and sync them, diff text files, do a three-way
+merge, or compare CSV tables, pictures and hex. If you're looking for an open source alternative to Beyond Compare, it
+covers those jobs in the same window as your files.
+
+**[Download NexaCommander for Mac or Windows](https://github.com/atifrather001/NexaCommander/releases/latest)**
 
 ![The two file panels](docs/screens/commander.png)
 

@@ -404,8 +404,9 @@ try {
     await key('Control+w');
   }
 
-  // A folder on a server: an FTP server is started here for the test.
-  {
+  // A folder on a server: an FTP server is started here for the test. (The test server itself doesn't work on
+  // Windows, so this part runs on Mac and Linux.)
+  if (process.platform !== 'win32') {
     const { default: FtpSrv } = await import('ftp-srv');
     const quiet = { info() {}, warn() {}, error() {}, debug() {}, trace() {}, fatal() {}, child() { return this; } };
     const served = join(root, 'served');

@@ -37,7 +37,9 @@ describe('server paths', () => {
 });
 
 function suite(kind: 'sftp' | 'ftp', start: (root: string) => Promise<TestServer>): void {
-  describe(`${kind.toUpperCase()} folders`, () => {
+  // The FTP server used for testing (ftp-srv) serves the wrong folder on Windows, so there the FTP checks are left
+  // to the Mac and Linux runs. The app's own FTP code is the same on all three.
+  describe.skipIf(kind === 'ftp' && process.platform === 'win32')(`${kind.toUpperCase()} folders`, () => {
     const served = join(dir, `${kind}-served`);
     const local = join(dir, `${kind}-local`);
     let server: TestServer;

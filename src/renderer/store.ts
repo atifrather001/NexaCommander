@@ -36,6 +36,7 @@ export type Dialog =
   | { type: 'confirm'; title: string; message: string; ok: string; danger?: boolean; onOk: () => void }
   | { type: 'message'; title: string; message: string; mono?: boolean }
   | { type: 'find'; dir: string }
+  | { type: 'bulkRename'; side: Side; dir: string; names: string[]; others: string[] }
   | { type: 'launcher' };
 
 export type Overlay = 'about' | 'settings' | 'help' | null;
@@ -53,6 +54,8 @@ interface State {
   toast: string;
   /** Drives and their names (Windows), for showing beside the drive letter. */
   drives: Place[];
+  /** Quick preview: the other panel shows the file under the cursor. */
+  quick: boolean;
   set: (patch: Partial<State>) => void;
   setPanel: (side: Side, patch: Partial<PanelState>) => void;
 }
@@ -71,6 +74,7 @@ export const useStore = create<State>((set) => ({
   jobs: [],
   toast: '',
   drives: [],
+  quick: false,
   set: (patch) => set(patch),
   setPanel: (side, patch) => set((s) => ({ panels: { ...s.panels, [side]: { ...s.panels[side], ...patch } } })),
 }));

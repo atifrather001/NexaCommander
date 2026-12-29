@@ -305,6 +305,33 @@ try {
   check('F3 shows other files as hex', (await page.locator('.session:visible .hex-row').first().innerText()).includes('00000000'));
   await key('Control+w');
 
+  // Quick preview takes the place of the other panel
+  await row('left', 'notes.txt').click();
+  await key('Control+q');
+  await page.waitForSelector('.panel.quick .quick-text');
+  check('Ctrl+Q previews the file under the cursor', (await page.locator('.panel.quick .quick-text').innerText()).includes('hello') && (await page.locator('.panel').count()) === 2);
+  await row('left', 'docs').click();
+  await page.waitForFunction(() => /Folder with/.test(document.querySelector('.panel.quick')?.textContent ?? ''));
+  check('the preview follows the cursor', true);
+  await shot('11-quick-preview');
+  await key('Control+q');
+  check('Ctrl+Q again brings the panel back', (await page.locator('.panel.quick').count()) === 0 && (await page.locator('.panel[data-side="right"]').count()) === 1);
+
+  // Rename many files by one rule
+  for (const n of ['IMG_1.txt', 'IMG_2.txt', 'IMG_3.txt']) writeFileSync(join(L, 'docs', n), n);
+  await row('left', 'docs').dblclick();
+  await page.waitForSelector('.panel[data-side="left"] .row[data-name="IMG_1.txt"]');
+  for (const n of ['IMG_1.txt', 'IMG_2.txt', 'IMG_3.txt']) await row('left', n).click({ modifiers: ['ControlOrMeta'] });
+  await key('Shift+F2');
+  await page.waitForSelector('.bulk');
+  await page.getByLabel('New name').fill('Trip [C].[E]');
+  check('the new names are shown first', (await page.locator('.bulk-list').innerText()).includes('Trip 02.txt') && existsSync(join(L, 'docs', 'IMG_2.txt')));
+  await shot('12-rename-many');
+  await page.getByRole('button', { name: 'Rename', exact: true }).click();
+  await page.waitForSelector('.panel[data-side="left"] .row[data-name="Trip 03.txt"]');
+  check('Shift+F2 renames many files at once', ['Trip 01.txt', 'Trip 02.txt', 'Trip 03.txt'].every((n) => existsSync(join(L, 'docs', n))) && !existsSync(join(L, 'docs', 'IMG_1.txt')) && readFileSync(join(L, 'docs', 'Trip 02.txt'), 'utf8') === 'IMG_2.txt');
+  await key('Backspace');
+
   // About and Settings from the top-right icons
   if (process.platform === 'win32') {
     const drives = (await page.evaluate(() => window.api.places())).filter((p) => p.kind === 'drive');

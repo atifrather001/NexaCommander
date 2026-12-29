@@ -21,7 +21,7 @@ function keyCommand(e: KeyboardEvent): string | null {
   const k = e.key.toLowerCase();
   if (e.key in FKEYS && !mod) {
     if (e.altKey) return e.key === 'F5' ? 'pack' : e.key === 'F7' ? 'find' : null;
-    if (e.shiftKey) return e.key === 'F4' ? 'newfile' : e.key === 'F9' ? 'sync' : e.key === 'F8' ? 'deleteForGood' : null;
+    if (e.shiftKey) return e.key === 'F2' ? 'bulkRename' : e.key === 'F4' ? 'newfile' : e.key === 'F9' ? 'sync' : e.key === 'F8' ? 'deleteForGood' : null;
     return FKEYS[e.key]!;
   }
   if (e.ctrlKey && e.key === 'Tab') return 'nexttab';
@@ -32,6 +32,8 @@ function keyCommand(e: KeyboardEvent): string | null {
   if (k === 'u') return 'swap';
   if (k === 'e') return 'mirror';
   if (k === 't') return 'launcher';
+  if (k === 'q' && e.ctrlKey) return 'quick';
+  if (k === 'm') return 'bulkRename';
   if ((k === 'h' && e.ctrlKey && window.api.platform !== 'darwin') || (k === '.' && e.metaKey && e.shiftKey)) return 'hidden';
   return null;
 }

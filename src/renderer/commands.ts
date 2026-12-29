@@ -141,6 +141,17 @@ function rename(): void {
   });
 }
 
+/** Rename every selected file by one rule. With one file or none selected, F2's simple rename is enough. */
+function bulkRename(): void {
+  const s = get();
+  const side = s.side;
+  const p = s.panels[side];
+  if (!needRealFolder(side, 'rename files')) return;
+  const items = p.entries.filter((e) => !isUp(e) && p.selected.has(e.name));
+  if (items.length < 2) return toast('Select two or more files first (Insert or Ctrl+click), then rename them together.');
+  s.set({ dialog: { type: 'bulkRename', side, dir: p.path, names: items.map((e) => e.name), others: p.entries.filter((e) => !isUp(e)).map((e) => e.name) } });
+}
+
 function pack(): void {
   const s = get();
   const side = s.side;
@@ -258,6 +269,10 @@ export function run(command: string): void {
       return create('file');
     case 'pack':
       return pack();
+    case 'bulkRename':
+      return bulkRename();
+    case 'quick':
+      return s.set({ quick: !s.quick });
     case 'find':
       return s.set({ dialog: { type: 'find', dir: s.panels[s.side].path } });
     case 'compare':

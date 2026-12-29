@@ -194,7 +194,8 @@ export function Panel({ side }: { side: Side }): JSX.Element {
         goUp(side);
         break;
       case 'Tab':
-        get().set({ side: other(side) });
+        // With the quick preview open there is no second list to go to, so Tab closes the preview.
+        get().set(get().quick ? { quick: false } : { side: other(side) });
         break;
       case 'Insert':
         toggle(p.cursor, true);

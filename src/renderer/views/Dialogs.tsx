@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { baseName, formatDate, formatSize, parent as parentOf } from '@shared/paths';
 import type { ConflictAnswer, Entry, JobState, SessionKind } from '@shared/types';
 import { get, KIND_LABEL, navigate, openTab, useStore } from '../store';
+import { BulkRename } from './BulkRename';
 
 export function Modal({ title, children, onClose, wide }: { title: string; children: ReactNode; onClose?: () => void; wide?: boolean }): JSX.Element {
   const box = useRef<HTMLDivElement>(null);
@@ -309,6 +310,8 @@ export function Dialogs(): JSX.Element | null {
       );
     case 'find':
       return <Find dir={d.dir} />;
+    case 'bulkRename':
+      return <BulkRename side={d.side} dir={d.dir} names={d.names} others={d.others} />;
     case 'launcher':
       return <Launcher />;
   }

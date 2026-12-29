@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { run, runCommandLine } from '../commands';
 import { refresh, type Side, useStore } from '../store';
 import { Panel } from './Panel';
+import { QuickView } from './QuickView';
 
 const KEYS: [string, string, string][] = [
   ['F1', 'Help', 'help'],
@@ -20,6 +21,7 @@ export function Commander({ visible }: { visible: boolean }): JSX.Element {
   const path = useStore((s) => s.panels[s.side].path);
   const side = useStore((s) => s.side);
   const blocked = useStore((s) => !!s.dialog || !!s.overlay);
+  const quick = useStore((s) => s.quick);
   const [line, setLine] = useState('');
   const root = useRef<HTMLDivElement>(null);
   const past = useRef<string[]>([]);
@@ -38,8 +40,8 @@ export function Commander({ visible }: { visible: boolean }): JSX.Element {
   return (
     <div className="commander" ref={root} style={{ display: visible ? undefined : 'none' }}>
       <div className="panels">
-        <Panel side="left" />
-        <Panel side="right" />
+        {quick && side === 'right' ? <QuickView /> : <Panel side="left" />}
+        {quick && side === 'left' ? <QuickView /> : <Panel side="right" />}
       </div>
       <div className="cmdline">
         <label htmlFor="cmdline" title={path}>

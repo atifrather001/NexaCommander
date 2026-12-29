@@ -269,7 +269,11 @@ try {
   await shot('99-failure').catch(() => {});
 } finally {
   await app.evaluate(({ app }) => app.exit(0)).catch(() => {});
-  rmSync(root, { recursive: true, force: true });
+  await app.close().catch(() => {});
+  // Windows can hold the profile's files for a moment after the app exits; a leftover temp folder is harmless.
+  try {
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch {}
 }
 console.log(failed ? `${failed} check(s) failed` : 'All checks passed');
 process.exit(failed ? 1 : 0);

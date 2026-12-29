@@ -235,7 +235,8 @@ try {
   await row('left', 'notes.txt').click();
   await key('F4');
   await page.locator('.session:visible .cm-content').click();
-  await page.keyboard.press('Control+Home');
+  // Go to the start of the file: the key for that differs between macOS and the rest.
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home');
   await page.keyboard.type('edited ');
   await key('Control+s');
   await page.waitForFunction(() => /^Editing/.test(document.querySelector('.session:not([style*="none"]) footer.status')?.textContent ?? ''));

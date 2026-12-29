@@ -212,6 +212,10 @@ export interface Api {
   readFile(path: string): Promise<Uint8Array>;
   readTable(path: string): Promise<TableFile>;
   nextDiff(a: string, b: string, from: number, back: boolean): Promise<number>;
+  /** Asks where to save the report; gives the path it was saved to, or null when cancelled. */
+  saveReport(name: string, html: string): Promise<string | null>;
+  /** Opens the print window for the report; gives a reason when it wasn't printed. */
+  printReport(html: string): Promise<string>;
   // compare
   compareFolders(id: number, left: string, right: string, options: CmpOptions): Promise<CmpResult>;
   cancelCompare(id: number): void;

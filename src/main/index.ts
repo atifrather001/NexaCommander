@@ -1,6 +1,6 @@
 import { exec, spawn } from 'node:child_process';
 import { type FSWatcher, watch } from 'node:fs';
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { arch, homedir, release, type as osType } from 'node:os';
 import { join } from 'node:path';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, type MenuItemConstructorOptions, shell } from 'electron';
@@ -218,6 +218,28 @@ function registerIpc(settings: SettingsStore): void {
   ipcMain.handle('fs:pickSave', async (_e, start: string) => {
     const r = await dialog.showSaveDialog(win!, { defaultPath: start });
     return r.canceled ? null : (r.filePath ?? null);
+  });
+
+  ipcMain.handle('report:save', async (_e, name: string, html: string) => {
+    const r = await dialog.showSaveDialog(win!, { title: 'Save the report', defaultPath: join(app.getPath('documents'), name), filters: [{ name: 'Web page', extensions: ['html'] }] });
+    if (r.canceled || !r.filePath) return null;
+    await writeFile(r.filePath, html, 'utf8');
+    return r.filePath;
+  });
+  ipcMain.handle('report:print', async (_e, html: string) => {
+    // The report is loaded in a window of its own that is never shown, and printed from there.
+    const file = join(app.getPath('temp'), `nexacommander-report-${Date.now()}.html`);
+    await writeFile(file, html, 'utf8');
+    const page = new BrowserWindow({ show: false, parent: win ?? undefined, webPreferences: { sandbox: true, javascript: false } });
+    try {
+      await page.loadFile(file);
+      return await new Promise<string>((done) => page.webContents.print({ printBackground: true }, (ok, reason) => done(ok || !reason || /cancel/i.test(reason) ? '' : reason)));
+    } catch (e) {
+      return explain(e);
+    } finally {
+      page.destroy();
+      void rm(file, { force: true });
+    }
   });
 
   const watchers = new Map<string, FSWatcher>();

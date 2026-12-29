@@ -263,6 +263,14 @@ try {
   await page.waitForSelector('.cm-mergeView');
   await page.waitForFunction(() => /1 difference/.test(document.querySelector('.session:not([style*="none"]) footer.status')?.textContent ?? ''));
   check('Word documents compare as text', /Word document, text only/.test(await footer()) && (await page.locator('.cm-merge-b .cm-content').innerText()).includes('Tuesday'), await footer());
+  // A report of this comparison, saved as a web page (the save window is answered for the test).
+  const reportFile = join(root, 'report.html');
+  await app.evaluate(({ dialog }, file) => (dialog.showSaveDialog = async () => ({ canceled: false, filePath: file })), reportFile);
+  await page.locator('.session:visible .tool', { hasText: 'Report' }).click();
+  await page.getByRole('menuitem', { name: 'Save as a web page…' }).click();
+  await page.waitForFunction(() => /Report saved/.test(document.querySelector('.toast')?.textContent ?? ''));
+  const report = readFileSync(reportFile, 'utf8');
+  check('a comparison can be saved as a report', report.includes('Text comparison') && report.includes('Monday') && report.includes('Tuesday') && report.includes('1 line only on the left'));
   // The toolbar switches must answer every single press.
   for (const name of ['Ignore case', 'Ignore spaces', 'Differences only', 'Wrap']) {
     const b = page.locator('.session:visible .tool', { hasText: name });

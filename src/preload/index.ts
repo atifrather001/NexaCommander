@@ -20,6 +20,8 @@ const api: Api = {
   mkdir: call('fs:mkdir'),
   newFile: call('fs:newFile'),
   rename: call('fs:rename'),
+  saveReport: call('report:save'),
+  printReport: call('report:print'),
   dirSize: call('fs:dirSize'),
   stat: call('fs:stat'),
   openPath: call('fs:open'),

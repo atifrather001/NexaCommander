@@ -1,13 +1,14 @@
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, File, Folder, PanelsLeftRight, RefreshCw, RefreshCcwDot, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { formatDate, formatSize, joinRel } from '@shared/paths';
+import { baseName, formatDate, formatSize, joinRel } from '@shared/paths';
 import { countStatuses, planSync, SYNC_MODES, type SyncMode } from '@shared/sync';
 import type { CmpNode, CmpResult, CmpStatus, CompareMode, Op } from '@shared/types';
 import { compareFiles, runJob } from '../commands';
 import { VList, type VListHandle } from '../lib/VList';
 import { get, navigate, openTab, type Tab, toast, useStore } from '../store';
 import { Modal } from '../views/Dialogs';
-import { Empty, SessionBar, Tool } from './SessionBar';
+import { folderReport } from '@shared/report';
+import { Empty, ReportTool, SessionBar, Tool } from './SessionBar';
 
 type Filter = 'all' | 'diff' | 'same' | 'left' | 'right';
 type Side = 'left' | 'right';
@@ -356,6 +357,7 @@ export function FolderCompare({ tab, visible }: { tab: Tab; visible: boolean }):
         <Tool onClick={() => setSyncing(true)} title="Bring the two folders in line" disabled={!result || !!result.error}>
           <RefreshCcwDot size={14} /> Sync…
         </Tool>
+        <ReportTool disabled={!result || !!result.error} make={() => (result ? { name: `Folder comparison ${baseName(tab.left)} and ${baseName(tab.right)}.html`, html: folderReport(result, tab.left, tab.right, filter !== 'all') } : null)} />
         <span className="sep" />
         <label className="tool-field">
           Show

@@ -3,7 +3,9 @@ import { compareTables, type TableRow } from '@shared/csv';
 import type { TableFile } from '@shared/types';
 import { VList } from '../lib/VList';
 import { openTab, type Tab, useStore } from '../store';
-import { Empty, SessionBar, Tool } from './SessionBar';
+import { baseName } from '@shared/paths';
+import { tableReport } from '@shared/report';
+import { Empty, ReportTool, SessionBar, Tool } from './SessionBar';
 
 const COL = 170;
 const MARK: Record<TableRow['status'], string> = { same: '=', different: '≠', leftOnly: '«', rightOnly: '»' };
@@ -99,6 +101,7 @@ export function TableCompare({ tab, visible }: { tab: Tab; visible: boolean }): 
         <Tool onClick={() => setOnlyDiff((v) => !v)} on={onlyDiff}>
           Differences only
         </Tool>
+        <ReportTool disabled={!result} make={() => (result ? { name: `Table comparison ${baseName(tab.left)} and ${baseName(tab.right)}.html`, html: tableReport(result, tab.left, tab.right, onlyDiff) } : null)} />
         {!excel && (
           <>
             <span className="sep" />

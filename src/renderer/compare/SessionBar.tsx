@@ -1,6 +1,6 @@
-import { FolderOpen } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
-import { parent as parentOf } from '@shared/paths';
+import { FileText, FolderOpen } from 'lucide-react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { baseName, parent as parentOf } from '@shared/paths';
 import { remember, type Tab, toast, updateTab } from '../store';
 
 type Slot = 'left' | 'right' | 'base';
@@ -75,3 +75,44 @@ export function Tool({ onClick, title, children, on, disabled }: { onClick: () =
 }
 
 export const Empty = ({ children }: { children: ReactNode }): JSX.Element => <div className="empty-state">{children}</div>;
+
+/** "Report": saves the comparison as a web page, or prints it (which is also how to get a PDF). */
+export function ReportTool({ make, disabled }: { make: () => { name: string; html: string } | null; disabled?: boolean }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  // A press anywhere else, or Escape, closes the little menu.
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event): void => void (e instanceof KeyboardEvent ? e.key === 'Escape' && setOpen(false) : !box.current?.contains(e.target as Node) && setOpen(false));
+    window.addEventListener('pointerdown', away, true);
+    window.addEventListener('keydown', away, true);
+    return () => {
+      window.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('keydown', away, true);
+    };
+  }, [open]);
+  const act = (how: 'save' | 'print'): void => {
+    setOpen(false);
+    const r = make();
+    if (!r) return;
+    if (how === 'save') void window.api.saveReport(r.name, r.html).then((path) => path && toast(`Report saved as ${baseName(path)}.`));
+    else void window.api.printReport(r.html).then((err) => err && toast(`The report wasn't printed: ${err}`));
+  };
+  return (
+    <span className="report-tool" ref={box}>
+      <Tool onClick={() => setOpen((v) => !v)} disabled={disabled} title="Save or print this comparison">
+        <FileText size={14} /> Report
+      </Tool>
+      {open && (
+        <div className="popup report-menu" role="menu">
+          <button role="menuitem" onClick={() => act('save')}>
+            <span>Save as a web page…</span>
+          </button>
+          <button role="menuitem" onClick={() => act('print')}>
+            <span>Print, or save as PDF…</span>
+          </button>
+        </div>
+      )}
+    </span>
+  );
+}

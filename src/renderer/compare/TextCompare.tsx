@@ -7,7 +7,8 @@ import type { TextFile } from '@shared/types';
 import { type Editor, editor, looseDiff } from '../lib/cm';
 import { themeIsDark } from '../themes';
 import { openTab, type Tab, toast, updateTab, useStore } from '../store';
-import { Empty, SessionBar, Tool } from './SessionBar';
+import { textReport } from '@shared/report';
+import { Empty, SessionBar, Tool, ReportTool } from './SessionBar';
 
 type Side = 'left' | 'right';
 const ENC: Record<TextFile['encoding'], string> = { utf8: 'UTF-8', utf8bom: 'UTF-8 with BOM', utf16le: 'UTF-16 LE', utf16be: 'UTF-16 BE', latin1: 'Windows-1252' };
@@ -223,6 +224,12 @@ export function TextCompare({ tab, visible }: { tab: Tab; visible: boolean }): J
         <Tool onClick={toggle('wrap')} on={opt.wrap} title="Wrap long lines">
           Wrap
         </Tool>
+        <ReportTool
+          disabled={!files || !!binary}
+          make={() =>
+            mv.current ? { name: `Text comparison ${baseName(tab.left)} and ${baseName(tab.right)}.html`, html: textReport(tab.left, tab.right, mv.current.a.state.doc.toString(), mv.current.b.state.doc.toString(), { ignoreCase: opt.ignoreCase, ignoreSpace: opt.ignoreSpace, context: opt.collapse ? 3 : -1 }) } : null
+          }
+        />
       </SessionBar>
       {error ? (
         <Empty>{error}</Empty>

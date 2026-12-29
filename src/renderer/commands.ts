@@ -207,10 +207,29 @@ function compare(): void {
   // Two files picked in one panel: compare those two.
   if (sel === 2 && here.every((e) => !e.isDir)) return void compareFiles(here[0]!.path, here[1]!.path);
   if (sel === 3 && here.every((e) => !e.isDir)) return openTab('merge', here[0]!.path, here[2]!.path, here[1]!.path);
-  if (cur && !isUp(cur) && here.length === 1 && there.length === 1 && here[0]!.isDir === there[0]!.isDir && (sel || s.panels[other(s.side)].selected.size || here[0]!.name === there[0]!.name)) {
+  const picked = sel || s.panels[other(s.side)].selected.size;
+  if (cur && !isUp(cur) && here.length === 1 && there.length === 1 && here[0]!.isDir === there[0]!.isDir) {
     const [l, r] = s.side === 'left' ? [here[0]!, there[0]!] : [there[0]!, here[0]!];
-    return l.isDir ? openTab('folder', l.path, r.path) : void compareFiles(l.path, r.path);
+    const go = (): void => (l.isDir ? openTab('folder', l.path, r.path) : void compareFiles(l.path, r.path));
+    const sameFolder = left.path === right.path;
+    if (l.path === r.path) {
+      if (!l.isDir) return toast('Both panels are on the same file. Move to a different file in one panel, or select two files in one panel, then press F9.');
+    } else if (picked || l.name === r.name || (sameFolder && !l.isDir)) return go();
+    else if (!l.isDir) {
+      // Two different files in two different folders: it could mean the files or the folders, so ask.
+      return s.set({
+        dialog: {
+          type: 'choose',
+          title: 'What would you like to compare?',
+          options: [
+            { label: `The two files: ${l.name} and ${r.name}`, onPick: go },
+            { label: `The two folders: ${baseName(left.path) || left.path} and ${baseName(right.path) || right.path}`, onPick: () => openTab('folder', left.path, right.path) },
+          ],
+        },
+      });
+    }
   }
+  if (left.path === right.path) return toast('Both panels show the same folder. To compare two files, put the cursor on one in each panel and press F9. To compare folders, open a different folder in one panel.');
   openTab('folder', left.path, right.path);
 }
 

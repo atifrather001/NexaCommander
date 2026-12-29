@@ -636,3 +636,6 @@ pre.errors, pre.console { background: var(--bg-list); border: 1px solid var(--bo
 /* ---- report menu ---- */
 .report-tool { position: relative; display: inline-flex; }
 .popup.report-menu { position: absolute; top: calc(100% + 4px); right: 0; left: auto; min-width: 210px; z-index: 30; }
+
+.choices { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.choices button { text-align: left; padding: 9px 12px; white-space: normal; overflow-wrap: anywhere; }

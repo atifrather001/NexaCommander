@@ -114,6 +114,8 @@ const type = async (text) => {
   await page.locator('.modal input').first().fill(text);
   await key('Enter');
 };
+let tabCount = 0;
+const tabsBefore = () => tabCount;
 const row = (side, name) => page.locator(`.panel[data-side="${side}"] .row[data-name="${name}"]`);
 
 try {
@@ -368,6 +370,21 @@ try {
   await key('Backspace');
 
   // About and Settings from the top-right icons
+  // Two different files, one under each cursor, both panels in the same folder: F9 compares those files.
+  await row('left', 'notes.txt').click();
+  tabCount = await page.locator('.tab').count();
+  await key('Control+e');
+  await page.waitForSelector('.panel[data-side="right"] .row[data-name="notes.txt"]');
+  await key('F9');
+  await page.waitForFunction(() => /same f(ile|older)/.test(document.querySelector('.toast')?.textContent ?? ''));
+  check('F9 with nothing to compare says what to do', (await page.locator('.tab').count()) === tabsBefore());
+  await row('right', 'data.csv').click();
+  await page.waitForTimeout(250); // the app ignores a second F9 that follows the first within a blink
+  await key('F9');
+  await page.waitForSelector('.session:visible .cm-mergeView');
+  check('F9 compares the files under the two cursors', (await page.locator('.tab.active, .tab.on').first().innerText()).includes('data.csv') || (await page.locator('.session:visible .path-field input, .session:visible input').first().inputValue()).includes('notes.txt'));
+  await key('Control+w');
+
   if (process.platform === 'win32') {
     const drives = (await page.evaluate(() => window.api.places())).filter((p) => p.kind === 'drive');
     console.log(`     Drives: ${drives.map((d) => `${d.name} ${d.label}`).join(', ')}`);

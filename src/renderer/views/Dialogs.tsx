@@ -308,6 +308,27 @@ export function Dialogs(): JSX.Element | null {
           </div>
         </Modal>
       );
+    case 'choose':
+      return (
+        <Modal title={d.title} onClose={close}>
+          <div className="choices">
+            {d.options.map((o, i) => (
+              <button
+                key={o.label}
+                className={i === 0 ? 'primary' : ''}
+                autoFocus={i === 0}
+                onClick={() => {
+                  close();
+                  o.onPick();
+                }}
+              >
+                {o.label}
+              </button>
+            ))}
+            <button onClick={close}>Cancel</button>
+          </div>
+        </Modal>
+      );
     case 'find':
       return <Find dir={d.dir} />;
     case 'bulkRename':

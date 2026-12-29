@@ -42,8 +42,11 @@ export const VList = forwardRef<VListHandle, Props>(function VList({ count, rowH
     element: () => el.current,
   }));
 
-  const first = Math.max(0, Math.floor(top / rowHeight) - 4);
-  const last = Math.min(count, Math.ceil((top + height) / rowHeight) + 4);
+  // Scrolling runs ahead of drawing, so a screenful of rows is kept ready above and below. Without it a fast
+  // scroll shows empty space until the rows catch up.
+  const spare = Math.max(30, Math.ceil(height / rowHeight));
+  const first = Math.max(0, Math.floor(top / rowHeight) - spare);
+  const last = Math.min(count, Math.ceil((top + height) / rowHeight) + spare);
   const rows: ReactNode[] = [];
   for (let i = first; i < last; i++) rows.push(row(i));
   return (

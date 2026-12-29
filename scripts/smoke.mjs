@@ -378,7 +378,9 @@ try {
   await row('left', 'notes.txt').click();
   tabCount = await page.locator('.tab').count();
   await key('Control+e');
-  await page.waitForSelector('.panel[data-side="right"] .row[data-name="notes.txt"]');
+  // Wait for the right panel to really be in the left panel's folder (both folders hold a notes.txt).
+  await page.waitForFunction(() => /left\s*$/.test(document.querySelector('.panel[data-side="right"] .crumbs, .panel[data-side="right"] .pathbar')?.textContent?.trim() ?? ''));
+  await page.waitForTimeout(150);
   await key('F9');
   await page.waitForFunction(() => /same f(ile|older)/.test(document.querySelector('.toast')?.textContent ?? ''));
   check('F9 with nothing to compare says what to do', (await page.locator('.tab').count()) === tabsBefore());

@@ -89,5 +89,3 @@ export function looseDiff(ignoreCase: boolean, ignoreSpace: boolean): ((a: strin
     return diff(x.text, y.text).map((c) => new Change(x.map[c.fromA]!, c.toA > c.fromA ? x.map[c.toA - 1]! + 1 : x.map[c.fromA]!, y.map[c.fromB]!, c.toB > c.fromB ? y.map[c.toB - 1]! + 1 : y.map[c.fromB]!));
   };
 }
-
-export const isDark = (theme: string): boolean => theme !== 'light';

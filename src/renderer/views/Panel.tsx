@@ -1,10 +1,10 @@
-import { ArrowUp, ChevronDown, File, FileArchive, FileCode, FileImage, FileText, Folder, FolderUp, HardDrive, Home, Link2, RefreshCw, Star } from 'lucide-react';
+import { ArrowUp, ChevronDown, File, FileArchive, FileCode, FileImage, FileText, Folder, FolderUp, HardDrive, Home, Link2, Network, RefreshCw, Star } from 'lucide-react';
 import { type KeyboardEvent, memo, useEffect, useMemo, useRef, useState } from 'react';
 import { baseName, fileKind, formatDate, formatSize, isZipName, maskMatcher, splitArchive } from '@shared/paths';
 import type { Entry, Place } from '@shared/types';
 import { activate, run } from '../commands';
 import { VList, type VListHandle } from '../lib/VList';
-import { get, goHistory, goUp, isUp, navigate, other, refresh, resort, type Side, type SortKey, toast, useStore } from '../store';
+import { driveLabel, get, goHistory, goUp, isUp, loadDrives, navigate, other, refresh, resort, type Side, type SortKey, toast, useStore } from '../store';
 
 function Icon({ e }: { e: Entry }): JSX.Element {
   const p = { size: 15, strokeWidth: 1.8 };
@@ -60,6 +60,8 @@ export function Panel({ side }: { side: Side }): JSX.Element {
   const active = useStore((s) => s.side === side);
   const fontSize = useStore((s) => s.settings.fontSize);
   const bookmarks = useStore((s) => s.settings.bookmarks);
+  const drives = useStore((s) => s.drives);
+  const label = driveLabel(p.path, drives);
   const list = useRef<VListHandle>(null);
   const [editing, setEditing] = useState(false);
   const [places, setPlaces] = useState<Place[] | null>(null);
@@ -288,10 +290,11 @@ export function Panel({ side }: { side: Side }): JSX.Element {
           onMouseDown={(e) => {
             e.stopPropagation();
             if (places) return setPlaces(null);
-            void window.api.places().then(setPlaces);
+            void loadDrives().then(setPlaces);
           }}
         >
           <HardDrive size={15} />
+          {label && <span className="drive-label" title={`${p.path.slice(0, 2)} is ${label}`}>{label}</span>}
           <ChevronDown size={12} />
         </button>
         {editing ? (
@@ -337,7 +340,8 @@ export function Panel({ side }: { side: Side }): JSX.Element {
             <div className="popup-head">Places</div>
             {places.map((pl) => (
               <button key={pl.path} onClick={() => (setPlaces(null), void navigate(side, pl.path))}>
-                {pl.kind === 'home' ? <Home size={14} /> : pl.kind === 'drive' ? <HardDrive size={14} /> : <Folder size={14} />} <span>{pl.name}</span>
+                {pl.kind === 'home' ? <Home size={14} /> : pl.kind === 'drive' ? pl.network ? <Network size={14} /> : <HardDrive size={14} /> : <Folder size={14} />} <span>{pl.name}</span>
+                {pl.label && <em>{pl.label}</em>}
               </button>
             ))}
           </div>

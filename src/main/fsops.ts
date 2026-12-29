@@ -79,15 +79,52 @@ export function explain(err: unknown): string {
   }
 }
 
+const DRIVE_KIND: Record<number, string> = { 2: 'Removable drive', 3: 'Local disk', 4: 'Network drive', 5: 'CD or DVD drive', 6: 'RAM disk' };
+
+/** Turns what Windows reports about its drives into the list shown in the app. */
+export function parseWindowsDrives(json: string): Place[] {
+  const data: unknown = JSON.parse(json || '[]');
+  const list = (Array.isArray(data) ? data : [data]) as { DeviceID?: string; VolumeName?: string | null; ProviderName?: string | null; DriveType?: number }[];
+  const out: Place[] = [];
+  for (const d of list) {
+    if (!d?.DeviceID || !/^[A-Za-z]:$/.test(d.DeviceID)) continue;
+    const network = d.DriveType === 4 || !!d.ProviderName;
+    // A network drive is known by the share it points at; other drives by the name they were given.
+    const label = (network ? d.ProviderName || d.VolumeName : d.VolumeName) || DRIVE_KIND[d.DriveType ?? 0] || '';
+    out.push({ name: d.DeviceID.toUpperCase(), path: `${d.DeviceID.toUpperCase()}\\`, kind: 'drive', label, network });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+let driveCache: { at: number; list: Place[] } | null = null;
+
+/** Drive letters with their names. Asking Windows takes a moment, so the answer is kept for a few seconds. */
+async function windowsDrives(): Promise<Place[]> {
+  if (driveCache && Date.now() - driveCache.at < 5000) return driveCache.list;
+  let list: Place[] = [];
+  try {
+    const script = '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_LogicalDisk | Select-Object DeviceID,VolumeName,ProviderName,DriveType | ConvertTo-Json -Compress';
+    const { stdout } = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], { windowsHide: true, timeout: 15000, maxBuffer: 1 << 22 });
+    list = parseWindowsDrives(stdout.trim());
+  } catch {
+    // Fall through to the plain list of letters.
+  }
+  if (!list.length) {
+    for (let c = 65; c <= 90; c++) {
+      const root = `${String.fromCharCode(c)}:\\`;
+      if (existsSync(root)) list.push({ name: root.slice(0, 2), path: root, kind: 'drive' });
+    }
+  }
+  driveCache = { at: Date.now(), list };
+  return list;
+}
+
 export async function places(): Promise<Place[]> {
   const home = homedir();
   const out: Place[] = [{ name: 'Home', path: home, kind: 'home' }];
   for (const n of ['Desktop', 'Documents', 'Downloads', 'Pictures']) if (existsSync(join(home, n))) out.push({ name: n, path: join(home, n), kind: 'folder' });
   if (WIN) {
-    for (let c = 65; c <= 90; c++) {
-      const root = `${String.fromCharCode(c)}:\\`;
-      if (existsSync(root)) out.push({ name: root, path: root, kind: 'drive' });
-    }
+    out.push(...(await windowsDrives()));
   } else {
     out.push({ name: '/', path: '/', kind: 'drive' });
     for (const base of process.platform === 'darwin' ? ['/Volumes'] : ['/media', '/mnt']) {

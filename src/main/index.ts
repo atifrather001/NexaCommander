@@ -12,6 +12,7 @@ import { dirSize, explain, Job, list, makeDir, places, renamePath } from './fsop
 import { installerName } from './installers';
 import { search } from './search';
 import { SettingsStore } from './settings';
+import { readTable } from './office';
 import { nextDiff, readBytes, readText, writeText } from './textfile';
 import { createUpdater } from './updates';
 
@@ -57,6 +58,8 @@ function createWindow(settings: SettingsStore): void {
     title: APP_NAME,
     icon: MAC ? undefined : join(process.resourcesPath, 'icon.png'),
     titleBarStyle: MAC ? 'hiddenInset' : 'default',
+    // A click on a button counts even when it is the click that brings the window to the front.
+    acceptFirstMouse: true,
     trafficLightPosition: { x: 14, y: 13 },
     webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
@@ -254,6 +257,7 @@ function registerIpc(settings: SettingsStore): void {
     if (s.size > 256 * 1024 * 1024) throw new Error('The file is too big to open here.');
     return new Uint8Array(await readFile(path));
   });
+  ipcMain.handle('file:readTable', (_e, path: string) => readTable(path));
   ipcMain.handle('file:nextDiff', (_e, a: string, b: string, from: number, back: boolean) => nextDiff(a, b, from, back).catch(() => -1));
 
   // ---- compare and search ----

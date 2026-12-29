@@ -24,9 +24,24 @@ export interface Place {
   name: string;
   path: string;
   kind: 'home' | 'folder' | 'drive';
+  /** A drive's volume name, or the share a network drive points at, such as \\server\share. */
+  label?: string;
+  network?: boolean;
 }
 
-export type Theme = 'nexa' | 'classic' | 'light';
+export interface TableSheet {
+  name: string;
+  rows: string[][];
+}
+
+export interface TableFile {
+  sheets: TableSheet[];
+  /** Set when the file isn't a table this app can read. */
+  error?: 'binary' | 'unreadable';
+  excel: boolean;
+}
+
+export type Theme = 'system' | 'nexa' | 'midnight' | 'emerald' | 'nord' | 'solarized' | 'amber' | 'classic' | 'contrast' | 'light' | 'paper';
 export type CompareMode = 'quick' | 'size' | 'binary';
 
 export interface Settings {
@@ -94,6 +109,8 @@ export interface TextFile {
   mtime: number;
   /** Set when the file was too big to open as text. */
   tooBig?: boolean;
+  /** Set when the text was taken out of another kind of file, such as "Word document". Such a file can't be saved back. */
+  converted?: string;
 }
 
 // ---- Folder compare ----
@@ -193,6 +210,7 @@ export interface Api {
   writeText(file: Pick<TextFile, 'path' | 'text' | 'encoding' | 'eol'>): Promise<string>;
   readBytes(path: string, offset: number, length: number): Promise<Uint8Array>;
   readFile(path: string): Promise<Uint8Array>;
+  readTable(path: string): Promise<TableFile>;
   nextDiff(a: string, b: string, from: number, back: boolean): Promise<number>;
   // compare
   compareFolders(id: number, left: string, right: string, options: CmpOptions): Promise<CmpResult>;

@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { baseName } from '@shared/paths';
 import { type Choice, chosenLines, merge3, mergedText, openConflicts, type Region } from '@shared/merge3';
 import type { TextFile } from '@shared/types';
-import { type Editor, editor, isDark } from '../lib/cm';
+import { type Editor, editor } from '../lib/cm';
+import { themeIsDark } from '../themes';
 import { get, type Tab, toast, updateTab, useStore } from '../store';
 import { Empty, SessionBar, Tool } from './SessionBar';
 
@@ -82,7 +83,7 @@ export function MergeView3({ tab, visible }: { tab: Tab; visible: boolean }): JS
 
   useEffect(() => {
     if (!files || !host.current) return;
-    const e = editor({ dark: isDark(theme), wrap, editable: false, extra: [marks], onChange: () => view.current?.state.facet(EditorState.readOnly) === false && updateTab(tab.id, { dirty: true }) });
+    const e = editor({ dark: themeIsDark(theme), wrap, editable: false, extra: [marks], onChange: () => view.current?.state.facet(EditorState.readOnly) === false && updateTab(tab.id, { dirty: true }) });
     const v = new EditorView({ doc: '', extensions: e.extensions, parent: host.current });
     e.setLanguage(v, baseName(files.left.path));
     view.current = v;

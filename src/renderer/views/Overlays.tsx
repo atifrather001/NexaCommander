@@ -4,6 +4,7 @@ import { COPYRIGHT_YEAR, DESCRIPTION, ISSUES_URL, LICENSE_URL, REPO_URL, TAGLINE
 import type { AboutInfo, CompareMode, Settings, Theme } from '@shared/types';
 import type { UpdateState } from '@shared/updates';
 import { get, refreshBoth, saveSettings, useStore } from '../store';
+import { THEMES } from '../themes';
 import { Modal } from './Dialogs';
 
 function useUpdates(): UpdateState | null {
@@ -109,14 +110,22 @@ function SettingsView(): JSX.Element {
     <Modal title="Settings" onClose={close}>
       <div className="settings">
         <h3>Look</h3>
-        <label className="field row">
-          <span>Theme</span>
-          <select value={s.theme} onChange={(e) => save({ theme: e.target.value as Theme })}>
-            <option value="nexa">Nexa Dark</option>
-            <option value="classic">Classic Blue (Norton style)</option>
-            <option value="light">Light</option>
-          </select>
-        </label>
+        <div className="theme-grid" role="radiogroup" aria-label="Theme">
+          <button role="radio" aria-checked={s.theme === 'system'} className={s.theme === 'system' ? 'on' : ''} data-theme-id="system" onClick={() => save({ theme: 'system' })} title="Light or dark, following your computer's setting">
+            <span className="sw auto" />
+            Match System
+          </button>
+          {THEMES.map((t) => (
+            <button key={t.id} role="radio" aria-checked={s.theme === t.id} className={s.theme === t.id ? 'on' : ''} data-theme-id={t.id} onClick={() => save({ theme: t.id as Theme })}>
+              <span className="sw" style={{ background: t.swatch[1] }}>
+                <i style={{ background: t.swatch[2] }} />
+                <i style={{ background: t.swatch[3] }} />
+                <i style={{ background: t.swatch[4] }} />
+              </span>
+              {t.name}
+            </button>
+          ))}
+        </div>
         <label className="field row">
           <span>Text size</span>
           <select value={s.fontSize} onChange={(e) => save({ fontSize: Number(e.target.value) })}>

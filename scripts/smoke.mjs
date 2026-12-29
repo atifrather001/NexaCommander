@@ -5,6 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
+import { createWriteStream } from 'node:fs';
+import yazl from 'yazl';
 
 const shots = process.env.SHOTS;
 const root = mkdtempSync(join(tmpdir(), 'nexacommander-'));
@@ -52,6 +54,29 @@ const png = (odd) => {
 };
 put(join(root, 'pics/a.png'), png(false));
 put(join(root, 'pics/b.png'), png(true));
+// Small Excel and Word files (both are zips of XML).
+const zipFile = (file, entries) => {
+  mkdirSync(join(file, '..'), { recursive: true });
+  const z = new yazl.ZipFile();
+  for (const [name, text] of Object.entries(entries)) z.addBuffer(Buffer.from(text), name);
+  z.end();
+  return new Promise((ok) => z.outputStream.pipe(createWriteStream(file)).on('close', ok));
+};
+const xlsx = (file, price) => {
+  const cell = (v) => `<c t="inlineStr"><is><t>${v}</t></is></c>`;
+  const sheet = (rows) => `<worksheet><sheetData>${rows.map((r) => `<row>${r.map(cell).join('')}</row>`).join('')}</sheetData></worksheet>`;
+  return zipFile(file, {
+    'xl/workbook.xml': '<workbook xmlns:r="r"><sheets><sheet name="Prices" sheetId="1" r:id="rId1"/><sheet name="Notes" sheetId="2" r:id="rId2"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>',
+    'xl/worksheets/sheet1.xml': sheet([['item', 'price'], ['pen', '2'], ['ink', price]]),
+    'xl/worksheets/sheet2.xml': sheet([['note'], ['same on both']]),
+  });
+};
+const docx = (file, lines) => zipFile(file, { 'word/document.xml': `<w:document><w:body>${lines.map((l) => `<w:p><w:r><w:t>${l}</w:t></w:r></w:p>`).join('')}</w:body></w:document>` });
+await xlsx(join(root, 'office/a.xlsx'), '5');
+await xlsx(join(root, 'office/b.xlsx'), '6');
+await docx(join(root, 'office/a.docx'), ['Dear Ann,', 'The meeting is on Monday.', 'Regards']);
+await docx(join(root, 'office/b.docx'), ['Dear Ann,', 'The meeting is on Tuesday.', 'Regards']);
 const userData = join(root, 'profile');
 mkdirSync(userData);
 writeFileSync(join(userData, 'settings.json'), JSON.stringify({ leftPath: L, rightPath: R, useTrash: false }));
@@ -224,6 +249,38 @@ try {
   check('picture compare counts the differing pixels', /^1 pixels differ \(6\.25%\)/.test(await footer()), await footer());
   await key('Control+w');
 
+  await openSession('Table Compare', [join(root, 'office/a.xlsx'), join(root, 'office/b.xlsx')]);
+  await page.waitForSelector('.t-body .t-row');
+  check('Excel workbooks compare cell by cell', /1 same/.test(await footer()) && /1 changed/.test(await footer()), await footer());
+  await shot('05b-excel-compare');
+  await page.getByLabel('Left sheet').selectOption({ label: 'Notes' });
+  await page.getByLabel('Right sheet').selectOption({ label: 'Notes' });
+  await page.waitForFunction(() => /0 changed/.test(document.querySelector('.session:not([style*="none"]) footer.status')?.textContent ?? ''));
+  check('each Excel sheet can be chosen', /1 same/.test(await footer()), await footer());
+  await key('Control+w');
+
+  await openSession('Text Compare', [join(root, 'office/a.docx'), join(root, 'office/b.docx')]);
+  await page.waitForSelector('.cm-mergeView');
+  await page.waitForFunction(() => /1 difference/.test(document.querySelector('.session:not([style*="none"]) footer.status')?.textContent ?? ''));
+  check('Word documents compare as text', /Word document, text only/.test(await footer()) && (await page.locator('.cm-merge-b .cm-content').innerText()).includes('Tuesday'), await footer());
+  // The toolbar switches must answer every single press.
+  for (const name of ['Ignore case', 'Ignore spaces', 'Differences only', 'Wrap']) {
+    const b = page.locator('.session:visible .tool', { hasText: name });
+    let flips = 0;
+    for (let i = 0; i < 6; i++) {
+      const before = await b.getAttribute('aria-pressed');
+      const box = await b.boundingBox();
+      // 5 px in from each edge, to stay clear of the rounded corners
+      await page.mouse.move(box.x + 5 + (i % 3) * (box.width - 10) / 2, box.y + 5 + (i % 2) * (box.height - 10));
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width + 30, box.y + 40); // drag off the button before letting go
+      await page.mouse.up();
+      if ((await b.getAttribute('aria-pressed')) !== before) flips++;
+    }
+    check(`"${name}" answers every press`, flips === 6, `${flips} of 6`);
+  }
+  await key('Control+w');
+
   // F3 view and F4 edit from the panels
   await page.locator('.tab').first().click();
   await key('Control+r');
@@ -249,6 +306,15 @@ try {
   await key('Control+w');
 
   // About and Settings from the top-right icons
+  if (process.platform === 'win32') {
+    const drives = (await page.evaluate(() => window.api.places())).filter((p) => p.kind === 'drive');
+    console.log(`     Drives: ${drives.map((d) => `${d.name} ${d.label}`).join(', ')}`);
+    check('Windows drives come with their names', drives.some((d) => d.name === 'C:') && drives.every((d) => d.label));
+    await page.locator('.panel[data-side="left"] .pathbar .icon-btn').first().click();
+    await page.waitForSelector('.popup.places');
+    check('the drive list shows the names', (await page.locator('.popup.places').innerText()).includes(drives[0].label));
+    await page.mouse.click(700, 500);
+  }
   await page.getByRole('button', { name: 'About' }).click();
   await page.waitForFunction(() => /Version \d/.test(document.querySelector('.about')?.textContent ?? ''));
   check('About shows the version', /Version \d+\.\d+\.\d+/.test(await page.locator('.about').innerText()));
@@ -258,7 +324,13 @@ try {
   await shot('08-about');
   await key('Escape');
   await page.getByRole('button', { name: 'Settings' }).click();
-  await page.locator('.settings select').first().selectOption('classic');
+  check('Settings offers the themes', (await page.locator('.theme-grid button').count()) === 11);
+  for (const id of ['system', 'midnight', 'emerald', 'nord', 'solarized', 'amber', 'contrast', 'light', 'paper']) {
+    await page.locator(`.theme-grid button[data-theme-id="${id}"]`).click();
+    await page.waitForFunction((want) => (want === 'system' ? ['nexa', 'light'] : [want]).includes(document.documentElement.dataset.theme), id);
+    if (shots && id !== 'system') await shot(`theme-${id}`);
+  }
+  await page.locator('.theme-grid button[data-theme-id="classic"]').click();
   await shot('09-settings');
   await key('Escape');
   check('the theme changes', (await page.evaluate(() => document.documentElement.dataset.theme)) === 'classic');

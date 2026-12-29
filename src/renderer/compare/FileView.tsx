@@ -3,7 +3,8 @@ import { ExternalLink, Pencil, Save } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { baseName, fileKind } from '@shared/paths';
 import type { TextFile } from '@shared/types';
-import { type Editor, editor, isDark } from '../lib/cm';
+import { type Editor, editor } from '../lib/cm';
+import { themeIsDark } from '../themes';
 import { type Tab, toast, updateTab, useStore } from '../store';
 import { HexView } from './HexCompare';
 import { Empty, Tool } from './SessionBar';
@@ -13,9 +14,11 @@ export function FileView({ tab, visible }: { tab: Tab; visible: boolean }): JSX.
   const theme = useStore((s) => s.settings.theme);
   const [wrap, setWrap] = useState(useStore.getState().settings.wordWrap);
   const [file, setFile] = useState<TextFile | null>(null);
+  const [wantEdit, setEditing] = useState(tab.kind === 'edit');
+  // A Word document is shown as its text only, so there is nothing to save back.
+  const editing = wantEdit && !file?.converted;
   const [image, setImage] = useState('');
   const [error, setError] = useState('');
-  const [editing, setEditing] = useState(tab.kind === 'edit');
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const ed = useRef<Editor | null>(null);
@@ -43,7 +46,7 @@ export function FileView({ tab, visible }: { tab: Tab; visible: boolean }): JSX.
   useEffect(() => {
     if (!asText || !host.current) return;
     const keep = view.current?.state.doc.toString();
-    const e = editor({ dark: isDark(theme), wrap, editable: editing, onChange: () => updateTab(tab.id, { dirty: true }) });
+    const e = editor({ dark: themeIsDark(theme), wrap, editable: editing, onChange: () => updateTab(tab.id, { dirty: true }) });
     const v = new EditorView({ doc: keep ?? file.text, extensions: e.extensions, parent: host.current });
     e.setLanguage(v, baseName(file.path));
     view.current = v;
@@ -76,7 +79,7 @@ export function FileView({ tab, visible }: { tab: Tab; visible: boolean }): JSX.
           {tab.left}
         </span>
         <span className="grow" />
-        {asText && !editing && (
+        {asText && !editing && !file.converted && (
           <Tool onClick={() => setEditing(true)} title="Allow changes (F4)">
             <Pencil size={14} /> Edit
           </Tool>
@@ -131,7 +134,7 @@ export function FileView({ tab, visible }: { tab: Tab; visible: boolean }): JSX.
       <footer className="status">
         {asText && (
           <>
-            <span>{editing ? (tab.dirty ? 'Edited, not saved' : 'Editing') : 'Read-only'}</span>
+            <span>{file.converted ? `${file.converted}, shown as text only` : editing ? (tab.dirty ? 'Edited, not saved' : 'Editing') : 'Read-only'}</span>
             <span className="grow" />
             <span>
               {file.encoding.toUpperCase().replace('UTF8BOM', 'UTF-8 with BOM').replace('UTF8', 'UTF-8').replace('LATIN1', 'Windows-1252')}, {file.eol === '\n' ? 'LF' : 'CRLF'}

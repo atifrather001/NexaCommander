@@ -36,6 +36,7 @@ const api: Api = {
   writeText: call('file:writeText'),
   readBytes: call('file:readBytes'),
   readFile: call('file:read'),
+  readTable: call('file:readTable'),
   nextDiff: call('file:nextDiff'),
   compareFolders: call('cmp:folders'),
   cancelCompare: tell('cmp:cancel'),

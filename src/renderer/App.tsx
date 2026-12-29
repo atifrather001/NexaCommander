@@ -8,7 +8,8 @@ import { MergeView3 } from './compare/MergeView3';
 import { PictureCompare } from './compare/PictureCompare';
 import { TableCompare } from './compare/TableCompare';
 import { TextCompare } from './compare/TextCompare';
-import { closeTab, get, KIND_LABEL, navigate, type Tab, tabTitle, useStore } from './store';
+import { closeTab, get, KIND_LABEL, loadDrives, navigate, type Tab, tabTitle, useStore } from './store';
+import { resolveTheme } from './themes';
 import { Commander } from './views/Commander';
 import { Dialogs } from './views/Dialogs';
 import { Overlays } from './views/Overlays';
@@ -73,6 +74,7 @@ export function App(): JSX.Element | null {
         if (!(await navigate(side, path || home))) await navigate(side, home);
       }
       get().set({ ready: true });
+      void loadDrives();
     })();
     const offMenu = window.api.onMenu(run);
     const offJob = window.api.onJob((job) => {
@@ -104,8 +106,12 @@ export function App(): JSX.Element | null {
 
   useEffect(() => {
     if (!settings) return;
-    document.documentElement.dataset.theme = settings.theme;
+    const apply = (): void => void (document.documentElement.dataset.theme = resolveTheme(settings.theme));
+    apply();
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    media.addEventListener('change', apply);
     document.documentElement.style.setProperty('--font-size', `${settings.fontSize}px`);
+    return () => media.removeEventListener('change', apply);
   }, [settings]);
 
   if (!ready) return null;

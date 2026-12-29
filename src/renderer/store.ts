@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { baseName, isArchivePath, parent as parentOf } from '@shared/paths';
-import type { Entry, JobState, RecentSession, SessionKind, Settings } from '@shared/types';
+import type { Entry, JobState, Place, RecentSession, SessionKind, Settings } from '@shared/types';
 
 export type Side = 'left' | 'right';
 export type SortKey = 'name' | 'ext' | 'size' | 'mtime';
@@ -51,6 +51,8 @@ interface State {
   overlay: Overlay;
   jobs: JobState[];
   toast: string;
+  /** Drives and their names (Windows), for showing beside the drive letter. */
+  drives: Place[];
   set: (patch: Partial<State>) => void;
   setPanel: (side: Side, patch: Partial<PanelState>) => void;
 }
@@ -68,6 +70,7 @@ export const useStore = create<State>((set) => ({
   overlay: null,
   jobs: [],
   toast: '',
+  drives: [],
   set: (patch) => set(patch),
   setPanel: (side, patch) => set((s) => ({ panels: { ...s.panels, [side]: { ...s.panels[side], ...patch } } })),
 }));
@@ -84,6 +87,19 @@ export function toast(text: string): void {
 
 export async function saveSettings(patch: Partial<Settings>): Promise<void> {
   get().set({ settings: await window.api.saveSettings(patch) });
+}
+
+export async function loadDrives(): Promise<Place[]> {
+  const all = await window.api.places();
+  get().set({ drives: all.filter((p) => p.kind === 'drive') });
+  return all;
+}
+
+/** "X: (\\\\server\\share)" for a path on a named drive, or null when there is no name to show. */
+export function driveLabel(path: string, drives: Place[]): string | null {
+  const letter = /^[a-zA-Z]:/.exec(path)?.[0].toUpperCase();
+  const d = letter && drives.find((x) => x.name === letter);
+  return d && d.label ? d.label : null;
 }
 
 // ---- Panels ----

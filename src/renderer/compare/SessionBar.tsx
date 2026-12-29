@@ -52,8 +52,23 @@ export function SessionBar({ tab, kind, slots, children }: { tab: Tab; kind: 'fi
 }
 
 export function Tool({ onClick, title, children, on, disabled }: { onClick: () => void; title?: string; children: ReactNode; on?: boolean; disabled?: boolean }): JSX.Element {
+  // The button acts the moment it is pressed, not on release, so a click still counts when the mouse moves a little
+  // or the view underneath redraws between press and release. Keyboard presses arrive as a click with no detail.
   return (
-    <button className={`tool${on ? ' on' : ''}`} onClick={onClick} title={title} disabled={disabled} aria-pressed={on}>
+    <button
+      className={`tool${on ? ' on' : ''}${on === undefined ? '' : ' toggle'}`}
+      onMouseDown={(e) => e.preventDefault()}
+      onPointerDown={(e) => {
+        if (e.button !== 0 || disabled) return;
+        e.preventDefault();
+        onClick();
+      }}
+      onClick={(e) => e.detail === 0 && onClick()}
+      title={title}
+      disabled={disabled}
+      aria-pressed={on}
+    >
+      {on !== undefined && <span className="tog" aria-hidden />}
       {children}
     </button>
   );

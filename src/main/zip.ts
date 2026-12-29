@@ -55,6 +55,22 @@ export async function listZip(zip: string, inner: string): Promise<Entry[]> {
   return [...found.values()];
 }
 
+/** Reads whole entries of a zip into memory: the ones `want` says yes to. Used for Office files, which are zips. */
+export async function readZipEntries(zip: string, want: (name: string) => boolean, maxBytes = 400 * 1024 * 1024): Promise<Map<string, Buffer>> {
+  const out = new Map<string, Buffer>();
+  let total = 0;
+  await walk(zip, async (item, entry, z) => {
+    if (item.isDir || !want(item.name)) return;
+    total += item.size;
+    if (total > maxBytes) throw new Error('The file is too big to open here.');
+    const stream = await new Promise<NodeJS.ReadableStream>((ok, no) => z.openReadStream(entry, (err, s) => (err || !s ? no(err) : ok(s))));
+    const parts: Buffer[] = [];
+    for await (const chunk of stream) parts.push(chunk as Buffer);
+    out.set(item.name, Buffer.concat(parts));
+  });
+  return out;
+}
+
 /** Sizes of everything under `inner`, for the progress bar. */
 export async function measureZip(zip: string, inner: string): Promise<{ files: number; bytes: number }> {
   let files = 0;

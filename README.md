@@ -50,7 +50,8 @@ It only looks for updates when you click.
 - Select with Insert, Space, Shift+arrows, or by pattern (numpad +, − and *). Space on a folder shows its size.
 - Favourites, drives, back and forward, type-to-jump, and a command line that runs in the panel's folder.
 - Folders refresh on their own when something in them changes.
-- Three themes: Nexa Dark, Classic Blue (the Norton look), and Light.
+- Ten themes, including Nexa Dark, Midnight Purple, Nord, Solarized, Classic Blue (the Norton look), High Contrast, Light and Paper, or follow your computer's light and dark setting.
+- On Windows, drives show their names, and network drives show the share they point at.
 
 ### Comparison
 
@@ -60,9 +61,9 @@ It only looks for updates when you click.
 | --- | --- |
 | **Folder Compare** | Two folders side by side. Each file is marked same, different, newer on one side, or only on one side. Compare by size and date, size only, or actual contents. Filter by name, show differences only, copy either way, delete. |
 | **Folder Sync** | Update right, update left, update both, or mirror. You see every copy and delete before anything happens. |
-| **Text Compare** | Side by side with changed lines and changed words highlighted. Edit either side, copy a difference across, ignore case or spaces, hide what's the same, wrap long lines. Keeps each file's encoding and line endings when saving. |
+| **Text Compare** | Side by side with changed lines and changed words highlighted. Edit either side, copy a difference across, ignore case or spaces, hide what's the same, wrap long lines. Keeps each file's encoding and line endings when saving. Word documents (.docx) are compared by their text. |
 | **Three-Way Merge** | Your version, the original, and the other version. Changes that don't overlap are combined for you; for each conflict you choose left, right, both or the original. |
-| **Table Compare** | CSV and TSV files cell by cell. Rows are matched by a key column and columns by their headings, so reordered columns still line up. |
+| **Table Compare** | Excel workbooks (.xlsx, any sheet), CSV and TSV files cell by cell. Rows are matched by a key column and columns by their headings, so reordered columns still line up. |
 | **Picture Compare** | Side by side, blended, or differences only with a tolerance. |
 | **Hex Compare** | Any two files byte by byte, with jump to the next difference. |
 
@@ -74,8 +75,8 @@ merges) them. The right kind of comparison is picked from the files.
 
 ### Not included (yet)
 
-FTP, SFTP and cloud storage, Excel and Word files, folder snapshots, printed reports and scripting are not part of
-this version.
+FTP, SFTP and cloud storage, PDF and older .doc and .xls files, folder snapshots, printed reports and scripting are
+not part of this version.
 
 ## Keyboard
 

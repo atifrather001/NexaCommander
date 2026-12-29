@@ -4,7 +4,8 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowLeftRight, ArrowUp, RotateCw, Sa
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { baseName } from '@shared/paths';
 import type { TextFile } from '@shared/types';
-import { type Editor, editor, isDark, looseDiff } from '../lib/cm';
+import { type Editor, editor, looseDiff } from '../lib/cm';
+import { themeIsDark } from '../themes';
 import { openTab, type Tab, toast, updateTab, useStore } from '../store';
 import { Empty, SessionBar, Tool } from './SessionBar';
 
@@ -20,11 +21,13 @@ export function TextCompare({ tab, visible }: { tab: Tab; visible: boolean }): J
   const [opt, setOpt] = useState({ ignoreCase: false, ignoreSpace: false, collapse: false, wrap: defaultWrap });
   const [count, setCount] = useState(0);
   const [dirty, setDirty] = useState({ left: false, right: false });
+  const optRef = useRef(opt);
+  optRef.current = opt;
   const host = useRef<HTMLDivElement>(null);
   const mv = useRef<MergeView | null>(null);
   const eds = useRef<Record<Side, Editor> | null>(null);
   const focused = useRef<Side>('left');
-  const keep = useRef<{ key: string; left: string; right: string } | null>(null);
+  const keep = useRef<{ key: string; left: string; right: string; top: number } | null>(null);
 
   useEffect(() => {
     setFiles(null);
@@ -51,7 +54,7 @@ export function TextCompare({ tab, visible }: { tab: Tab; visible: boolean }): J
     if (!files || binary || !host.current) return;
     const key = `${files.left.path}\n${files.right.path}\n${reload}`;
     const docs = keep.current?.key === key ? keep.current : { left: files.left.text, right: files.right.text };
-    const make = (side: Side): Editor => editor({ dark: isDark(theme), wrap: opt.wrap, editable: true, onChange: () => setDirty((d) => (d[side] ? d : { ...d, [side]: true })) });
+    const make = (side: Side): Editor => editor({ dark: themeIsDark(theme), wrap: opt.wrap, editable: !files[side].converted, onChange: () => setDirty((d) => (d[side] ? d : { ...d, [side]: true })) });
     const e = { left: make('left'), right: make('right') };
     const view = new MergeView({
       a: { doc: docs.left, extensions: e.left.extensions },
@@ -59,7 +62,7 @@ export function TextCompare({ tab, visible }: { tab: Tab; visible: boolean }): J
       parent: host.current,
       highlightChanges: true,
       gutter: true,
-      collapseUnchanged: opt.collapse ? { margin: 3, minSize: 6 } : undefined,
+      collapseUnchanged: optRef.current.collapse ? { margin: 3, minSize: 6 } : undefined,
       diffConfig: { scanLimit: 5000, timeout: 3000, override: looseDiff(opt.ignoreCase, opt.ignoreSpace) },
     });
     e.left.setLanguage(view.a, baseName(files.left.path));
@@ -70,14 +73,22 @@ export function TextCompare({ tab, visible }: { tab: Tab; visible: boolean }): J
     eds.current = e;
     const tick = setInterval(() => setCount(view.chunks.length), 400);
     setCount(view.chunks.length);
+    // Rebuilding (for an "ignore" option) keeps the place you were reading.
+    const scroller = view.dom;
+    if (keep.current?.key === key) requestAnimationFrame(() => (scroller.scrollTop = keep.current?.top ?? 0));
     return () => {
       clearInterval(tick);
-      keep.current = { key, left: view.a.state.doc.toString(), right: view.b.state.doc.toString() };
+      keep.current = { key, left: view.a.state.doc.toString(), right: view.b.state.doc.toString(), top: scroller.scrollTop };
       view.destroy();
       mv.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [files, binary, theme, opt.ignoreCase, opt.ignoreSpace, opt.collapse]);
+  }, [files, binary, theme, opt.ignoreCase, opt.ignoreSpace]);
+
+  // Showing or hiding the matching parts doesn't need the editors rebuilt.
+  useEffect(() => {
+    mv.current?.reconfigure({ collapseUnchanged: opt.collapse ? { margin: 3, minSize: 6 } : undefined });
+  }, [opt.collapse]);
 
   useEffect(() => {
     const v = mv.current;
@@ -112,7 +123,9 @@ export function TextCompare({ tab, visible }: { tab: Tab; visible: boolean }): J
   };
   const copy = (toRight: boolean, all = false): void => {
     const m = mv.current;
-    if (!m) return;
+    if (!m || !files) return;
+    const target = toRight ? files.right : files.left;
+    if (target.converted) return toast(`The ${toRight ? 'right' : 'left'} side is a ${target.converted}, shown as text only, so it can't be changed here.`);
     const chunks = getChunks(m.a.state)?.chunks ?? m.chunks;
     if (all) {
       // Whole document in one step, so one undo brings it back.
@@ -132,6 +145,7 @@ export function TextCompare({ tab, visible }: { tab: Tab; visible: boolean }): J
       const v = view(side);
       if (!v || !files) return;
       const f = files[side];
+      if (f.converted) return;
       const err = await window.api.writeText({ path: f.path, text: v.state.doc.toString(), encoding: f.encoding, eol: f.eol });
       if (err) return toast(`It couldn't be saved. ${err}`);
       setDirty((d) => ({ ...d, [side]: false }));
@@ -233,7 +247,7 @@ export function TextCompare({ tab, visible }: { tab: Tab; visible: boolean }): J
             <span className="grow" />
             {(['left', 'right'] as const).map((s) => (
               <span key={s}>
-                {s === 'left' ? 'Left' : 'Right'}: {ENC[files[s].encoding]}, {files[s].eol === '\n' ? 'LF' : 'CRLF'}
+                {s === 'left' ? 'Left' : 'Right'}: {files[s].converted ? `${files[s].converted}, text only` : `${ENC[files[s].encoding]}, ${files[s].eol === '\n' ? 'LF' : 'CRLF'}`}
                 {dirty[s] ? ', edited' : ''}
               </span>
             ))}

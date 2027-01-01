@@ -139,3 +139,10 @@ describe('three-way merge', () => {
     expect(openConflicts(merge3('a\nX\nc', 'a\nb\nc', 'a\nX\nc'))).toBe(0);
   });
 });
+
+import { formatDuration } from '../src/shared/paths';
+describe('time left', () => {
+  it('is said in round, plain amounts', () => {
+    expect([3, 22, 59, 90, 3000, 3700, 9000, -1, Infinity].map(formatDuration)).toEqual(['a few seconds', '20 seconds', '1 minute', '2 minutes', '50 minutes', '1 hour', '2 hours 30 minutes', '', '']);
+  });
+});

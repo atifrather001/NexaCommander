@@ -639,3 +639,11 @@ pre.errors, pre.console { background: var(--bg-list); border: 1px solid var(--bo
 
 .choices { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
 .choices button { text-align: left; padding: 9px 12px; white-space: normal; overflow-wrap: anywhere; }
+
+/* ---- copy progress ---- */
+.progress-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 2px; }
+.progress-head strong { font-size: 1.5em; font-variant-numeric: tabular-nums; }
+.progress-head span { color: var(--fg-dim); }
+.progress { height: 12px; margin: 6px 0 8px; }
+.progress.thin { height: 6px; margin: 4px 0 6px; }
+.current-file { margin-top: 12px; color: var(--fg); }

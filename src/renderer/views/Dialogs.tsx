@@ -1,6 +1,6 @@
 import { Binary, Columns2, FolderTree, GitMerge, Image as ImageIcon, Table2 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { baseName, formatDate, formatSize, parent as parentOf } from '@shared/paths';
+import { baseName, formatDate, formatDuration, formatSize, parent as parentOf } from '@shared/paths';
 import type { ConflictAnswer, Entry, JobState, SessionKind } from '@shared/types';
 import { get, KIND_LABEL, navigate, openTab, useStore } from '../store';
 import { BulkRename } from './BulkRename';
@@ -197,6 +197,16 @@ function JobDialog({ job }: { job: JobState }): JSX.Element {
   const answer = (a: ConflictAnswer) => () => window.api.answerConflict(job.id, a);
   const c = job.conflict;
   const finished = job.status === 'done' || job.status === 'cancelled';
+  // Speed over the last few seconds, which is steadier than an average since the start.
+  const samples = useRef<{ at: number; bytes: number }[]>([]);
+  const now = Date.now();
+  if (!samples.current.length || now - samples.current[samples.current.length - 1]!.at > 400) samples.current.push({ at: now, bytes: job.doneBytes });
+  while (samples.current.length > 2 && now - samples.current[0]!.at > 8000) samples.current.shift();
+  const first = samples.current[0]!;
+  const speed = job.status === 'running' && now - first.at > 1500 ? Math.max(0, ((job.doneBytes - first.bytes) * 1000) / (now - first.at)) : 0;
+  const remaining = speed > 0 ? formatDuration((job.totalBytes - job.doneBytes) / speed) : '';
+  const left = remaining ? (remaining.startsWith('a few') ? 'A few seconds left' : `About ${remaining} left`) : job.status === 'running' && job.totalBytes ? 'Working out the time left…' : '';
+  const filePct = job.fileSize ? Math.min(100, (job.fileBytes / job.fileSize) * 100) : 0;
   const pct = job.totalBytes ? Math.min(100, (job.doneBytes / job.totalBytes) * 100) : job.totalFiles ? (job.doneFiles / job.totalFiles) * 100 : 0;
   if (c) {
     const newer = c.src.mtime > c.dest.mtime + 2000 ? 'newer' : c.src.mtime < c.dest.mtime - 2000 ? 'older' : 'the same age';
@@ -237,13 +247,32 @@ function JobDialog({ job }: { job: JobState }): JSX.Element {
     <Modal title={finished ? (job.status === 'cancelled' ? 'Cancelled' : job.errors.length ? 'Finished with problems' : 'Finished') : job.title} onClose={finished ? dismiss : undefined}>
       {!finished && (
         <>
-          <div className="progress" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+          <div className="progress-head">
+            <strong>{job.status === 'counting' ? 'Counting files…' : `${Math.floor(pct)}%`}</strong>
+            <span>{left}</span>
+          </div>
+          <div className="progress" role="progressbar" aria-label="All files" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
             <div style={{ width: `${pct}%` }} />
           </div>
-          <p className="note one-line">{job.status === 'counting' ? 'Counting files…' : job.current}</p>
           <p className="note">
             {job.doneFiles.toLocaleString()} of {job.totalFiles.toLocaleString()} files{job.totalBytes ? `, ${formatSize(job.doneBytes)} of ${formatSize(job.totalBytes)}` : ''}
+            {speed > 0 ? `, ${formatSize(speed)} a second` : ''}
           </p>
+          {job.status !== 'counting' && (
+            <>
+              <p className="note one-line current-file">{job.current}</p>
+              {job.fileSize > 4 * 1024 * 1024 && (
+                <>
+                  <div className="progress thin" role="progressbar" aria-label="This file" aria-valuenow={Math.round(filePct)} aria-valuemin={0} aria-valuemax={100}>
+                    <div style={{ width: `${filePct}%` }} />
+                  </div>
+                  <p className="note">
+                    This file: {formatSize(Math.min(job.fileBytes, job.fileSize))} of {formatSize(job.fileSize)} ({Math.floor(filePct)}%)
+                  </p>
+                </>
+              )}
+            </>
+          )}
         </>
       )}
       {finished && job.errors.length > 0 && (

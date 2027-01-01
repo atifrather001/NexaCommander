@@ -94,6 +94,18 @@ export function maskMatcher(masks: string, empty: boolean): (name: string) => bo
   return (name) => list.some((r) => r.test(name));
 }
 
+/** "about 3 minutes", for how long a copy still has to go. */
+export function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '';
+  if (seconds < 5) return 'a few seconds';
+  if (seconds < 55) return `${Math.round(seconds / 5) * 5} seconds`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+  const h = Math.floor(minutes / 60);
+  const m = Math.round((minutes % 60) / 5) * 5;
+  return `${h} hour${h === 1 ? '' : 's'}${m ? ` ${m} minutes` : ''}`;
+}
+
 export function formatSize(n: number): string {
   if (n < 1024) return `${n} B`;
   const units = ['KB', 'MB', 'GB', 'TB'];

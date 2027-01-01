@@ -318,7 +318,14 @@ function registerIpc(settings: SettingsStore): void {
   let nextJob = 1;
   ipcMain.handle('job:start', (_e, title: string, ops: Op[], overwrite?: boolean) => {
     const id = nextJob++;
-    const job = new Job(id, title, ops, { emit: (s) => send('job:state', s), trash: (p) => shell.trashItem(p) }, overwrite);
+    const job = new Job(id, title, ops, {
+      emit: (s) => {
+        send('job:state', s);
+        // The Dock icon and the taskbar button show the progress too, for when the window is behind others.
+        const running = s.status === 'running' || s.status === 'conflict';
+        if (win && !win.isDestroyed()) win.setProgressBar(running && s.totalBytes ? Math.min(1, s.doneBytes / s.totalBytes) : -1, { mode: s.status === 'conflict' ? 'paused' : 'normal' });
+      },
+      trash: (p) => shell.trashItem(p) }, overwrite);
     jobs.set(id, job);
     void job.run().finally(() => jobs.delete(id));
     return id;

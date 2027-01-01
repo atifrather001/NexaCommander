@@ -270,7 +270,7 @@ export class Job {
 
   constructor(id: number, title: string, private ops: Op[], private host: JobHost, overwrite = false) {
     if (overwrite) this.policy = 'overwrite';
-    this.state = { id, title, status: 'counting', current: '', doneBytes: 0, totalBytes: 0, doneFiles: 0, totalFiles: 0, errors: [] };
+    this.state = { id, title, status: 'counting', current: '', doneBytes: 0, totalBytes: 0, doneFiles: 0, totalFiles: 0, fileBytes: 0, fileSize: 0, errors: [] };
   }
 
   cancel(): void {
@@ -295,9 +295,16 @@ export class Job {
 
   private bytes = (n: number, name?: string): void => {
     this.state.doneBytes += n;
+    this.state.fileBytes += n;
     if (name) this.state.current = name;
     this.emit();
   };
+
+  /** Marks the start of one file, for the bar that shows the current file. */
+  private startFile(size: number): void {
+    this.state.fileBytes = 0;
+    this.state.fileSize = size;
+  }
 
   private fail(path: string, err: unknown): void {
     if (this.signal.aborted) return;
@@ -463,6 +470,7 @@ export class Job {
         return;
       }
     }
+    this.startFile(s.size);
     await copyOneFile(src, target, this.bytes, this.signal);
     if (move) await unlink(src);
   }
@@ -502,6 +510,7 @@ export class Job {
     const target = await this.place({ path: src, size: info.size, mtime: info.mtime }, dest);
     this.state.doneFiles++;
     if (!target) return this.bytes(info.size);
+    this.startFile(info.size);
     if (fromServer) await remoteDownload(src, target, this.bytes, this.signal);
     else await remoteUpload(src, target, this.bytes, this.signal);
     if (move) await (fromServer ? remoteDelete(src) : unlink(src));

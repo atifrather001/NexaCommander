@@ -117,6 +117,9 @@ export interface JobState {
   totalBytes: number;
   doneFiles: number;
   totalFiles: number;
+  /** The file being copied now: how much of it is done, and its size. Zero when that isn't known. */
+  fileBytes: number;
+  fileSize: number;
   conflict?: { src: FileInfo; dest: FileInfo };
   errors: string[];
 }

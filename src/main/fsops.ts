@@ -48,8 +48,11 @@ export async function list(path: string, showHidden: boolean): Promise<Listing> 
     let dir = resolve(path);
     // On a Mac the startup disk is also listed under /Volumes as a link back to "/". Following it would
     // give paths like /Volumes/Macintosh HD/Volumes/Macintosh HD/…, so it is shown as what it is.
-    const viaBoot = process.platform === 'darwin' ? /^(\/Volumes\/[^/]+)(\/.*)?$/.exec(dir) : null;
-    if (viaBoot && (await realpath(viaBoot[1]!).catch(() => '')) === '/') dir = viaBoot[2] || '/';
+    for (let n = 0; n < 50 && process.platform === 'darwin'; n++) {
+      const viaBoot = /^(\/Volumes\/[^/]+)(\/.*)?$/.exec(dir);
+      if (!viaBoot || (await realpath(viaBoot[1]!).catch(() => '')) !== '/') break;
+      dir = viaBoot[2] || '/';
+    }
     const [dirents, hidden] = await Promise.all([readdir(dir, { withFileTypes: true }), WIN ? windowsHidden(dir) : null]);
     const entries: Entry[] = [];
     // In batches, so a folder with 50,000 files doesn't open 50,000 handles at once.

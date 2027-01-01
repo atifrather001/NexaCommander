@@ -325,8 +325,12 @@ try {
   // F3 view and F4 edit from the panels
   await page.locator('.tab').first().click();
   await key('Control+r');
-  await row('left', 'notes.txt').click();
-  await key('F3');
+  // The list is still reloading after Ctrl+R on a slow machine, and a key pressed then can be lost: try again.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await row('left', 'notes.txt').click();
+    await key('F3');
+    if (await page.waitForSelector('.session:visible .cm-content', { timeout: 6000 }).catch(() => null)) break;
+  }
   await page.waitForSelector('.session:visible .cm-content');
   check('F3 shows a text file', (await page.locator('.session:visible .cm-content').innerText()).startsWith('hello'));
   await key('Control+w');

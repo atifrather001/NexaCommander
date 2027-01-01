@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { parseWindowsDrives } from '../src/main/fsops';
+import { parseMounts, parseWindowsDrives } from '../src/main/fsops';
 import { columnIndex, excelDate, readDocx, readTable, readXlsx, unescapeXml } from '../src/main/office';
 import { readText } from '../src/main/textfile';
 import { pageLines, readPdf } from '../src/main/pdf';
@@ -105,5 +105,34 @@ describe('Windows drives', () => {
   it('copes with one drive (not a list) and with nothing', () => {
     expect(parseWindowsDrives('{"DeviceID":"C:","VolumeName":"OS","DriveType":3}')).toHaveLength(1);
     expect(parseWindowsDrives('')).toEqual([]);
+  });
+});
+
+describe('mounted volumes on Mac and Linux', () => {
+  it('lists external disks and network shares, not the system\'s own volumes', () => {
+    const mac = `/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)
+devfs on /dev (devfs, local, nobrowse)
+/dev/disk3s6 on /System/Volumes/VM (apfs, local, noexec, journaled, noatime, nobrowse)
+/dev/disk3s5 on /System/Volumes/Data (apfs, local, journaled, nobrowse, protect, root data)
+map auto_home on /System/Volumes/Data/home (autofs, automounted, nobrowse)
+/dev/disk5s2 on /Volumes/Lacie Backup (apfs, local, nodev, nosuid, journaled, noowners)
+//atif@nas.local/Family%20Photos on /Volumes/Family Photos (smbfs, nodev, nosuid, mounted by atif)
+nas.local:/export/media on /Users/atif/mnt/media (nfs, nodev, nosuid, mounted by atif)
+/dev/disk7s1 on /Volumes/USB STICK (msdos, local, nodev, nosuid, noowners)
+/dev/disk4s1 on /Library/Developer/CoreSimulator/Volumes/iOS_21A (apfs, local, nodev, nosuid, read-only, journaled, noowners, nobrowse)`;
+    expect(parseMounts(mac, true).map((p) => [p.name, p.path, p.label, p.network])).toEqual([
+      ['Lacie Backup', '/Volumes/Lacie Backup', '', false],
+      ['Family Photos', '/Volumes/Family Photos', '//nas.local/Family Photos', true],
+      ['media', '/Users/atif/mnt/media', 'nas.local:/export/media', true],
+      ['USB STICK', '/Volumes/USB STICK', '', false],
+    ]);
+    const linux = `sysfs on /sys type sysfs (rw,nosuid)
+/dev/nvme0n1p2 on / type ext4 (rw,relatime)
+tmpfs on /run type tmpfs (rw)
+/dev/sdb1 on /media/me/KINGSTON type vfat (rw,nosuid,nodev)
+//nas/share on /mnt/share type cifs (rw,relatime)
+/dev/nvme0n1p1 on /boot/efi type vfat (rw)`;
+    expect(parseMounts(linux, false).map((p) => [p.path, p.label, p.network])).toEqual([['/media/me/KINGSTON', '', false], ['/mnt/share', '//nas/share', true]]);
+    expect(parseMounts('', true)).toEqual([]);
   });
 });

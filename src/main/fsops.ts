@@ -1,7 +1,7 @@
 // Folder listings and the copy, move, delete and pack jobs behind F5, F6 and F8.
 import { execFile } from 'node:child_process';
 import { createReadStream, createWriteStream, type Dirent, existsSync } from 'node:fs';
-import { copyFile, lstat, mkdir, readdir, readlink, rename, rm, rmdir, stat, statfs, symlink, unlink, utimes } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readdir, readlink, realpath, rename, rm, rmdir, stat, statfs, symlink, unlink, utimes } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, parse, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -45,7 +45,11 @@ export async function list(path: string, showHidden: boolean): Promise<Listing> 
   const a = splitArchive(path);
   try {
     if (a) return { path, parent: parentOf(path), entries: await listZip(a.zip, a.inner), archive: true };
-    const dir = resolve(path);
+    let dir = resolve(path);
+    // On a Mac the startup disk is also listed under /Volumes as a link back to "/". Following it would
+    // give paths like /Volumes/Macintosh HD/Volumes/Macintosh HD/…, so it is shown as what it is.
+    const viaBoot = process.platform === 'darwin' ? /^(\/Volumes\/[^/]+)(\/.*)?$/.exec(dir) : null;
+    if (viaBoot && (await realpath(viaBoot[1]!).catch(() => '')) === '/') dir = viaBoot[2] || '/';
     const [dirents, hidden] = await Promise.all([readdir(dir, { withFileTypes: true }), WIN ? windowsHidden(dir) : null]);
     const entries: Entry[] = [];
     // In batches, so a folder with 50,000 files doesn't open 50,000 handles at once.
@@ -121,6 +125,68 @@ async function windowsDrives(): Promise<Place[]> {
   return list;
 }
 
+const NETWORK_FS = new Set(['smbfs', 'nfs', 'afpfs', 'webdav', 'cifs', 'nfs4', 'ftp', 'fuse.sshfs', 'macfuse', 'osxfuse']);
+const SKIP_FS = new Set(['devfs', 'autofs', 'proc', 'sysfs', 'tmpfs', 'devtmpfs', 'devpts', 'cgroup', 'cgroup2', 'overlay', 'squashfs', 'nullfs', 'lifs', 'securityfs', 'debugfs', 'tracefs', 'configfs', 'fusectl', 'mqueue', 'hugetlbfs', 'pstore', 'bpf', 'binfmt_misc', 'efivarfs', 'ramfs', 'fuse.portal', 'fuse.gvfsd-fuse', 'nsfs']);
+
+/**
+ * Turns what the "mount" command prints into the disks and shares worth listing: external and network
+ * volumes wherever they are mounted, without the system's own internal ones.
+ * macOS: "//me@nas/photos on /Volumes/photos (smbfs, nodev, nosuid, mounted by me)"
+ * Linux: "//nas/photos on /mnt/photos type cifs (rw,relatime)"
+ */
+export function parseMounts(text: string, mac: boolean): Place[] {
+  const out: Place[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const m = mac ? /^(.+?) on (\/.*?) \(([^,)]+)/.exec(line) : /^(.+?) on (\/.*?) type (\S+) \(/.exec(line);
+    if (!m) continue;
+    const [, source, path, type] = m as unknown as [string, string, string, string];
+    if (path === '/' || SKIP_FS.has(type)) continue;
+    if (/^\/(System|private|dev|proc|sys|run|boot|snap|var|etc|usr|tmp)(\/|$)/.test(path) || /^\/Library\/Developer\//.test(path) || path.includes('/.timemachine/')) continue;
+    const network = NETWORK_FS.has(type) || source.startsWith('//') || /^[^/\s]+:\//.test(source);
+    // A share is known by where it comes from, without the sign-in name: //nas/photos
+    const label = network ? source.replace(/^\/\/[^@/]*@/, '//').replace(/%20/g, ' ') : '';
+    out.push({ name: basename(path) || path, path, kind: 'drive', label, network });
+  }
+  return out;
+}
+
+/** Folders that sync with a cloud service (OneDrive, Dropbox, Google Drive, iCloud Drive) on a Mac. */
+async function cloudFolders(home: string): Promise<Place[]> {
+  const out: Place[] = [];
+  const base = join(home, 'Library', 'CloudStorage');
+  for (const n of await readdir(base).catch(() => [] as string[])) if (!n.startsWith('.')) out.push({ name: n.replace(/^(OneDrive|GoogleDrive|Dropbox|Box)-/, '$1 '), path: join(base, n), kind: 'folder', label: 'Cloud' });
+  const icloud = join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs');
+  if (existsSync(icloud)) out.push({ name: 'iCloud Drive', path: icloud, kind: 'folder', label: 'Cloud' });
+  return out;
+}
+
+async function unixDrives(home: string): Promise<Place[]> {
+  const mac = process.platform === 'darwin';
+  const out: Place[] = [];
+  const seen = new Set<string>(['/']);
+  const add = (p: Place): void => {
+    if (!seen.has(p.path)) out.push(p);
+    seen.add(p.path);
+  };
+  // What is mounted right now, wherever it is mounted.
+  const mounted = await exec(mac ? '/sbin/mount' : 'mount', [], { timeout: 5000, maxBuffer: 1 << 22 }).then((r) => parseMounts(r.stdout, mac), () => [] as Place[]);
+  mounted.forEach(add);
+  // Anything else in the usual folders. The startup disk also appears there as a link back to "/": it is
+  // the "/" entry already, so it is left out.
+  let bootName = '';
+  for (const base of mac ? ['/Volumes'] : ['/media', '/mnt', `/media/${basename(home)}`, `/run/media/${basename(home)}`]) {
+    for (const n of await readdir(base).catch(() => [] as string[])) {
+      if (n.startsWith('.')) continue;
+      const path = join(base, n);
+      const real = await realpath(path).catch(() => path);
+      if (real === '/') bootName = n;
+      else if ((await stat(path).then((s) => s.isDirectory(), () => false)) && !mounted.some((m) => m.path.startsWith(`${path}/`))) add({ name: n, path, kind: 'drive' });
+    }
+  }
+  const all: Place[] = [{ name: '/', path: '/', kind: 'drive', label: bootName || (mac ? 'Startup disk' : '') }, ...out.sort((a, b) => a.name.localeCompare(b.name))];
+  return mac ? [...all, ...(await cloudFolders(home))] : all;
+}
+
 export async function places(): Promise<Place[]> {
   const home = homedir();
   const out: Place[] = [{ name: 'Home', path: home, kind: 'home' }];
@@ -128,11 +194,7 @@ export async function places(): Promise<Place[]> {
   if (WIN) {
     out.push(...(await windowsDrives()));
   } else {
-    out.push({ name: '/', path: '/', kind: 'drive' });
-    for (const base of process.platform === 'darwin' ? ['/Volumes'] : ['/media', '/mnt']) {
-      const names = await readdir(base).catch(() => [] as string[]);
-      for (const n of names) if (!n.startsWith('.')) out.push({ name: n, path: join(base, n), kind: 'drive' });
-    }
+    out.push(...(await unixDrives(home)));
   }
   return out;
 }

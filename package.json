@@ -1,7 +1,7 @@
 {
   "name": "nexacommander",
   "productName": "NexaCommander",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "A two-panel file manager with folder, text, table, picture and hex comparison, three-way merge and folder sync. An App by NexaSecure Cloud and AI.",
   "main": "out/main/index.js",
   "license": "MIT",
@@ -83,7 +83,12 @@
               "public.folder"
             ]
           }
-        ]
+        ],
+        "NSNetworkVolumesUsageDescription": "NexaCommander shows and manages the files on your network drives.",
+        "NSRemovableVolumesUsageDescription": "NexaCommander shows and manages the files on your external drives.",
+        "NSDesktopFolderUsageDescription": "NexaCommander shows and manages the files on your Desktop.",
+        "NSDocumentsFolderUsageDescription": "NexaCommander shows and manages the files in your Documents folder.",
+        "NSDownloadsFolderUsageDescription": "NexaCommander shows and manages the files in your Downloads folder."
       }
     },
     "dmg": {
